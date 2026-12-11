@@ -8,13 +8,14 @@ dynamic = ["version"]
 description = "Push simulated moving traffic to a TAK Server as Cursor on Target events"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["pytak[with-crypto,with-aiohttp]>=7.6"]
+dependencies = ["pytak[with-crypto,with-aiohttp]>=7.6", "gtfs-realtime-bindings>=1.0"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
 
 [project.scripts]
 tak-traffic-sim = "tak_traffic_sim.cli:main"
+tak-transit = "tak_traffic_sim.transit:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "tak_traffic_sim.__version__" }

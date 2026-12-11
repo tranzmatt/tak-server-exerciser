@@ -3,6 +3,12 @@
 Exercise a TAK Server and the clients connected to it (ATAK, WinTAK, iTAK, TAK-X…)
 by pushing simulated, moving traffic as Cursor on Target (CoT) events.
 
+This repository has two commands:
+
+- `tak-traffic-sim` simulates traffic anywhere, optionally on real streets
+  around your GPS position.
+- `tak-transit` relays live bus and train positions from public transit feeds.
+
 The `tak-traffic-sim` command keeps a fleet of cars, trucks, emergency vehicles
 and helicopters driving around a point you choose. Each unit has a fixed UID,
 so clients move one icon smoothly across the map instead of adding a new one
@@ -73,6 +79,44 @@ Above 8 km radius only major roads are downloaded, to keep the download small.
 If the download fails, the simulator warns and falls back to free movement.
 For machines with no internet access, save the street network on a machine that
 has it, using the same query, and pass it with `--roads-file roads.json`.
+
+## Live transit vehicles (`tak-transit`)
+
+Many transit agencies publish the live positions of their buses and trains in
+the GTFS-Realtime format. `tak-transit` polls such a feed and sends each vehicle
+to the TAK Server, with callsigns like `LINK 1 #1203` (agency, route, vehicle).
+
+Harford Transit LINK (Aberdeen, Bel Air and Havre de Grace, MD) is built in
+and needs no key:
+
+```bash
+tak-transit -a harford -u tls+wo://localhost:8089 --username simuser
+```
+
+Any other agency's vehicle-positions feed works with `--feed`. Add `--static`
+pointing at the agency's GTFS schedule `.zip` for route names, and `--name` for
+the callsign prefix:
+
+```bash
+tak-transit --feed https://example.org/gtfs-rt/vehiclePositions --static https://example.org/gtfs.zip --name HART
+```
+
+[Transitland](https://www.transit.land/) and the
+[Mobility Database](https://mobilitydatabase.org/) list feeds by area. Some
+agencies' feeds need a key, often through a vendor such as Swiftly.
+
+Useful options:
+
+- `--radius 10000 --gpsd`: only send vehicles within 10 km of the gpsd
+  position (or use `--lat`/`--lon`).
+- `-i`: seconds between polls (15 by default).
+- `--max-age`: skip vehicles that haven't reported for this many seconds
+  (600 by default).
+- `--stale`: seconds before an icon goes stale on the clients (120 by default).
+
+The connection options (`-u`, `--username`, `--cert`, `-p`, `--insecure`,
+`--dry-run`…) are the same as for `tak-traffic-sim`. Run it next to the
+simulator to get real buses and simulated traffic together.
 
 ## Connecting over TLS (port 8089)
 

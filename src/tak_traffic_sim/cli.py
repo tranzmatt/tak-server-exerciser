@@ -86,26 +86,8 @@ class TrafficWorker(pytak.QueueWorker):
             await asyncio.sleep(self.interval)
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="tak-traffic-sim",
-        description=(
-            "Push simulated, moving traffic to a TAK Server as Cursor on Target "
-            "events, so connected clients (ATAK, WinTAK, iTAK, TAK-X...) "
-            "have something to display."
-        ),
-        epilog=(
-            "Vehicle types: " + ", ".join(
-                f"{p.name} ({p.cot_type})" for p in PROFILES.values()
-            )
-            + ". Settings can also come from a config file ([tak_traffic_sim] "
-            "section) or from environment variables such as COT_URL and "
-            "PYTAK_TLS_CLIENT_CERT. Command-line flags win."
-        ),
-    )
-    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    p.add_argument("-c", "--config", help="INI config file with a [tak_traffic_sim] section")
-
+def add_connection_args(p: argparse.ArgumentParser) -> None:
+    """TAK Server connection options shared by all the commands."""
     conn = p.add_argument_group("connection")
     conn.add_argument(
         "-u", "--url",
@@ -135,6 +117,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true",
         help="print CoT XML to stdout instead of connecting (same as --url log://stdout)",
     )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="tak-traffic-sim",
+        description=(
+            "Push simulated, moving traffic to a TAK Server as Cursor on Target "
+            "events, so connected clients (ATAK, WinTAK, iTAK, TAK-X...) "
+            "have something to display."
+        ),
+        epilog=(
+            "Vehicle types: " + ", ".join(
+                f"{p.name} ({p.cot_type})" for p in PROFILES.values()
+            )
+            + ". Settings can also come from a config file ([tak_traffic_sim] "
+            "section) or from environment variables such as COT_URL and "
+            "PYTAK_TLS_CLIENT_CERT. Command-line flags win."
+        ),
+    )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("-c", "--config", help="INI config file with a [tak_traffic_sim] section")
+
+    add_connection_args(p)
 
     sim = p.add_argument_group("simulation")
     sim.add_argument(
@@ -174,25 +179,31 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def load_config(args: argparse.Namespace, environ=os.environ) -> SectionProxy:
-    """Merge settings: defaults < config file < environment < command line."""
+def load_config(args: argparse.Namespace, environ=os.environ, section: str = SECTION,
+                defaults: dict | None = None, extra_keys: tuple = ()) -> SectionProxy:
+    """Merge settings: defaults < config file < environment < command line.
+
+    ``extra_keys`` names further command-line options to copy into the config
+    under their own names (for commands other than the simulator).
+    """
     parser = ConfigParser(interpolation=None)
     parser.optionxform = str  # keep PyTAK's upper-case keys as-is
-    parser[SECTION] = {}
-    cfg = parser[SECTION]
+    parser[section] = {}
+    cfg = parser[section]
 
     cfg["COT_URL"] = "tcp://127.0.0.1:8087"
-    for k, v in SIM_DEFAULTS.items():
+    for k, v in (SIM_DEFAULTS if defaults is None else defaults).items():
         cfg[k] = v
 
-    if args.config:
-        if not os.path.exists(args.config):
-            raise SystemExit(f"config file not found: {args.config}")
+    config_file = getattr(args, "config", None)
+    if config_file:
+        if not os.path.exists(config_file):
+            raise SystemExit(f"config file not found: {config_file}")
         file_cfg = ConfigParser(interpolation=None)
         file_cfg.optionxform = str
-        file_cfg.read(args.config)
-        if file_cfg.has_section(SECTION):
-            for k, v in file_cfg[SECTION].items():
+        file_cfg.read(config_file)
+        if file_cfg.has_section(section):
+            for k, v in file_cfg[section].items():
                 cfg[k] = v
 
     for key in PYTAK_ENV_KEYS:
@@ -216,13 +227,14 @@ def load_config(args: argparse.Namespace, environ=os.environ) -> SectionProxy:
         "gpsd": "gpsd",
         "roads_file": "roads_file",
     }
+    cli_map.update({k: k for k in extra_keys})
     for attr, key in cli_map.items():
         val = getattr(args, attr, None)
         if val is not None:
             cfg[key] = str(val)
-    if args.roads or args.roads_file:
+    if getattr(args, "roads", False) or getattr(args, "roads_file", None):
         cfg["roads"] = "yes"
-    if args.count is not None:
+    if getattr(args, "count", None) is not None:
         cfg["mix"] = f"car:{args.count}"
     if args.insecure:
         cfg["insecure"] = "1"
@@ -311,13 +323,22 @@ def apply_pref_package(cfg: SectionProxy) -> None:
 async def run(cfg: SectionProxy, fleet: list[Vehicle], duration: float | None) -> None:
     interval = float(cfg["interval"])
     stale = float(cfg["stale"])
+    # The fleet lives outside the worker, so it keeps moving across
+    # reconnects and icons don't jump.
+    await run_worker(
+        cfg, lambda queue: TrafficWorker(queue, cfg, fleet, interval, stale), duration
+    )
+
+
+async def run_worker(cfg: SectionProxy, make_worker, duration: float | None = None) -> None:
+    """Run ``make_worker(tx_queue)`` against the TAK Server, reconnecting on
+    network errors, optionally for a limited ``duration`` in seconds."""
 
     async def run_once() -> None:
-        # Fresh CLITool and queues per connection; the fleet keeps moving
-        # across reconnects so icons don't jump.
+        # Fresh CLITool and queues for each connection attempt.
         clitool = pytak.CLITool(cfg)
         await clitool.setup()
-        clitool.add_tasks({TrafficWorker(clitool.tx_queue, cfg, fleet, interval, stale)})
+        clitool.add_tasks({make_worker(clitool.tx_queue)})
         await clitool.run()
 
     supervise = getattr(pytak, "supervise_with_reconnect", None)
