@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Push simulated moving traffic to a TAK Server as Cursor on Target events"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["pytak[with-crypto]>=6.0"]
+dependencies = ["pytak[with-crypto,with-aiohttp]>=7.6"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

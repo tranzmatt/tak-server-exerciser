@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import getpass
 import logging
 import os
 import sys
 import warnings
 from configparser import ConfigParser, SectionProxy
+from urllib.parse import urlencode, urlparse
 
 with warnings.catch_warnings():
     # PyTAK warns at import time about optional extras we may not need.
@@ -113,6 +115,16 @@ def build_parser() -> argparse.ArgumentParser:
     conn.add_argument("--cafile", help="CA certificate(s) for verifying the server (PEM)")
     conn.add_argument("--cert-password", help="password for the client cert/key")
     conn.add_argument(
+        "--username",
+        help="TAK Server user to enroll for a client certificate (port 8446). "
+             "Also read from TAK_USERNAME.",
+    )
+    conn.add_argument(
+        "--password",
+        help="password for --username. Also read from TAK_PASSWORD; "
+             "prompted for if neither is set.",
+    )
+    conn.add_argument(
         "--insecure", action="store_true",
         help="don't verify the server certificate or hostname (self-signed lab servers)",
     )
@@ -192,6 +204,7 @@ def load_config(args: argparse.Namespace, environ=os.environ) -> SectionProxy:
     if args.count is not None:
         cfg["mix"] = f"car:{args.count}"
     if args.insecure:
+        cfg["insecure"] = "1"
         cfg["PYTAK_TLS_DONT_VERIFY"] = "1"
         cfg["PYTAK_TLS_DONT_CHECK_HOSTNAME"] = "1"
     if args.dry_run:
@@ -199,7 +212,66 @@ def load_config(args: argparse.Namespace, environ=os.environ) -> SectionProxy:
         cfg.pop("PREF_PACKAGE", None)
     if args.verbose:
         cfg["DEBUG"] = "1"
+
+    for attr, key, env in (("username", "tak_username", "TAK_USERNAME"),
+                           ("password", "tak_password", "TAK_PASSWORD")):
+        val = getattr(args, attr, None) or environ.get(env)
+        if val:
+            cfg[key] = val
+    if args.dry_run:
+        cfg.pop("tak_username", None)
     return cfg
+
+
+def enrollment_url(cot_url: str, username: str, password: str) -> str:
+    """Build PyTAK's tak:// enrollment URL from a tls:// CoT URL.
+
+    The CoT port (8089 unless given) is passed explicitly so PyTAK connects
+    with plain streaming TLS after enrolling, instead of WebSockets on 8443.
+    """
+    parsed = urlparse(cot_url)
+    if not parsed.hostname:
+        raise ValueError(f"can't find a server host name in URL {cot_url!r}")
+    port = parsed.port or 8089
+    query = urlencode({"host": f"{parsed.hostname}:{port}",
+                       "username": username, "token": password})
+    return f"tak://com.atakmap.app/enroll?{query}"
+
+
+def enroll(cfg: SectionProxy) -> None:
+    """Get (or reuse a cached) client certificate using a TAK user and password.
+
+    PyTAK enrolls against the server's certificate-signing API on port 8446,
+    caches the .p12 under ~/.pytak/certs/, and reuses it on later runs while
+    it is still valid.
+    """
+    username = cfg.get("tak_username")
+    if not username:
+        return
+    password = cfg.get("tak_password")
+    if not password:
+        if not sys.stdin.isatty():
+            raise SystemExit("--username given but no password: use --password or TAK_PASSWORD")
+        password = getpass.getpass(f"TAK Server password for {username}: ")
+
+    cot_url = cfg["COT_URL"]
+    scheme = urlparse(cot_url).scheme
+    if scheme.split("+")[0] not in ("tls", "ssl"):
+        log.warning("--username implies TLS; connecting with tls:// instead of %s://", scheme)
+        scheme = "tls"
+    host = urlparse(cot_url).hostname
+    log.info("Enrolling for a client certificate as %s on %s:8446", username, host)
+    result = asyncio.run(pytak.resolve_tak_url(enrollment_url(cot_url, username, password)))
+
+    # Keep modifiers such as "+wo" from the URL the user gave.
+    result["COT_URL"] = result["COT_URL"].replace("tls://", f"{scheme}://", 1)
+    if cfg.get("PYTAK_TLS_CLIENT_CAFILE") and not cfg.get("insecure"):
+        # A CA bundle was given, so verify the server against it.
+        result.pop("PYTAK_TLS_DONT_VERIFY", None)
+        result.pop("PYTAK_TLS_DONT_CHECK_HOSTNAME", None)
+    for k, v in result.items():
+        cfg[k] = v
+    log.info("Using client certificate %s", cfg["PYTAK_TLS_CLIENT_CERT"])
 
 
 def apply_pref_package(cfg: SectionProxy) -> None:
@@ -267,6 +339,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     apply_pref_package(cfg)
+    try:
+        enroll(cfg)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        log.error("Certificate enrollment failed: %s: %s", type(exc).__name__, exc)
+        return 1
 
     fleet = build_fleet(mix, lat, lon, radius, cfg["uid_prefix"], args.seed)
     log.info(

@@ -85,3 +85,52 @@ def test_sends_to_tcp_server():
     car1 = [e for e in events if e.get("uid") == "IT-CAR-001"]
     assert len(car1) >= 3
     assert car1[0].find("point").get("lat") != car1[-1].find("point").get("lat")
+
+
+def test_enrollment_url():
+    from urllib.parse import parse_qs, urlparse
+
+    url = cli.enrollment_url("tls+wo://tak.lan:8089", "bob", "p@ss&word")
+    q = parse_qs(urlparse(url).query)
+    assert url.startswith("tak://com.atakmap.app/enroll?")
+    assert q == {"host": ["tak.lan:8089"], "username": ["bob"], "token": ["p@ss&word"]}
+    default = parse_qs(urlparse(cli.enrollment_url("tls://tak.lan", "u", "p")).query)
+    assert default["host"] == ["tak.lan:8089"]
+
+
+def test_enroll_uses_pytak_and_keeps_scheme(monkeypatch):
+    seen = {}
+
+    async def fake_resolve(url):
+        seen["url"] = url
+        return {
+            "COT_URL": "tls://tak.lan:8089",
+            "PYTAK_TLS_CLIENT_CERT": "/home/x/.pytak/certs/c.p12",
+            "PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE": "pp",
+            "PYTAK_TLS_DONT_VERIFY": "1",
+            "PYTAK_TLS_DONT_CHECK_HOSTNAME": "1",
+        }
+
+    monkeypatch.setattr(cli.pytak, "resolve_tak_url", fake_resolve)
+    cfg = cfg_for(["-u", "tls+wo://tak.lan:8089", "--username", "bob"],
+                  environ={"TAK_PASSWORD": "secret"})
+    cli.enroll(cfg)
+    from pytak.client_functions import parse_tak_url
+
+    parsed = parse_tak_url(seen["url"])
+    assert (parsed["hostname"], parsed["port"]) == ("tak.lan", 8089)
+    assert (parsed["username"], parsed["token"]) == ("bob", "secret")
+    assert cfg["COT_URL"] == "tls+wo://tak.lan:8089"
+    assert cfg["PYTAK_TLS_CLIENT_CERT"].endswith("c.p12")
+    assert cfg["PYTAK_TLS_DONT_VERIFY"] == "1"
+
+    # With a CA bundle, the server certificate is verified.
+    cfg = cfg_for(["-u", "tls://tak.lan:8089", "--username", "bob", "--password", "s",
+                   "--cafile", "chain.pem"])
+    cli.enroll(cfg)
+    assert "PYTAK_TLS_DONT_VERIFY" not in cfg
+
+
+def test_no_username_no_enroll(monkeypatch):
+    monkeypatch.setattr(cli.pytak, "resolve_tak_url", None)
+    cli.enroll(cfg_for(["-u", "tls://tak.lan:8089"]))  # must not call pytak

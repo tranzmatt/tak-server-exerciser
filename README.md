@@ -47,22 +47,68 @@ Stop with Ctrl-C. Icons on the clients go stale, and then disappear, after
 
 ## Connecting over TLS (port 8089)
 
-Most TAK Servers require mutual TLS. Either give the certificate files directly:
+Most TAK Servers require mutual TLS: the simulator needs a client certificate
+the server trusts. There are three ways to get one.
+
+### 1. Username and password (certificate enrollment)
+
+If your clients sign in with a username and password, the simulator can do
+the same. It requests a client certificate from the server's enrollment API on
+port 8446, caches it under `~/.pytak/certs/`, and then connects on 8089:
 
 ```bash
-tak-traffic-sim -u tls+wo://tak.example.com:8089 --cert client.pem --key client.key --cafile ca.pem
+tak-traffic-sim -u tls+wo://192.168.1.50:8089 --username simuser
 ```
 
-…or hand it the same data package (`.zip`) you would import into WinTAK, which
+It prompts for the password. You can also pass `--password`, or set
+`TAK_USERNAME` and `TAK_PASSWORD` in the environment. Later runs reuse the
+cached certificate while it is valid.
+
+During enrollment the server's certificate is not checked, which suits a LAN
+server with a self-signed or private CA. To check it, pass the server's CA
+chain with `--cafile` (see "Intermediate CAs" below).
+
+### 2. A data package
+
+Give it the same data package (`.zip`) you import into WinTAK. The package
 supplies the server address and certificates:
 
 ```bash
 tak-traffic-sim -p MyServer.zip
 ```
 
+### 3. Certificate files
+
+```bash
+tak-traffic-sim -u tls+wo://tak.example.com:8089 --cert client.pem --key client.key --cafile ca-chain.pem
+```
+
+A `.p12` client certificate also works: `--cert user.p12 --cert-password atakatak`.
+
+### Intermediate CAs
+
+When the server certificate is signed by an intermediate CA, `--cafile` must
+hold the whole chain, intermediate and root, in one PEM file:
+
+```bash
+cat intermediate-ca.pem root-ca.pem > ca-chain.pem
+```
+
+If you only have the TAK truststore `.p12` (password usually `atakatak`), take
+the chain out of it:
+
+```bash
+openssl pkcs12 -in truststore-intermediate.p12 -nokeys -out ca-chain.pem
+```
+
+Server certificates whose name doesn't match the address you connect to (for
+example, connecting by IP address) will still fail the check. In that case,
+`--insecure` skips certificate and hostname checks entirely.
+
+### Notes
+
 The `+wo` (write-only) suffix tells PyTAK not to read what the server sends
-back, which the simulator doesn't need. For a lab server with a self-signed
-certificate, add `--insecure` to skip server certificate and hostname checks.
+back, which the simulator doesn't need.
 
 ## Options
 
@@ -72,6 +118,7 @@ certificate, add `--insecure` to skip server certificate and hostname checks.
 | `-p`, `--package` | | TAK data package that sets URL and certificates |
 | `--cert`, `--key`, `--cafile` | | Client certificate, key, and CA (PEM) |
 | `--cert-password` | | Password for the certificate or key |
+| `--username`, `--password` | | Enroll for a client certificate with a TAK user (port 8446) |
 | `--insecure` | off | Don't verify the server certificate or hostname |
 | `--dry-run` | off | Print CoT to stdout instead of connecting |
 | `--lat`, `--lon` | 27.8428, -82.6995 | Center of the operating area |
