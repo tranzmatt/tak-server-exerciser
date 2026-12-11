@@ -45,6 +45,35 @@ tak-traffic-sim --dry-run --mix car:2 --duration 5
 Stop with Ctrl-C. Icons on the clients go stale, and then disappear, after
 `--stale` seconds without updates (60 by default).
 
+## Traffic on real streets around your GPS
+
+Two options make the traffic local and believable:
+
+- `--gpsd [HOST[:PORT]]` centers the simulation on the position reported by
+  [gpsd](https://gpsd.io/). With no value it uses `localhost:2947`.
+- `--roads` drives cars, trucks and EMS along real streets. The street network
+  within `--radius` is downloaded once from OpenStreetMap's public Overpass API
+  (free, no key) and cached in `~/.cache/tak-traffic-sim/`, so later runs at the
+  same place need no internet. Vehicles keep to one-way streets, travel at
+  typical speeds for each road type (or the posted `maxspeed`), and turn at
+  intersections. Helicopters still fly freely.
+
+On the TAK Server box, with gpsd running there:
+
+```bash
+tak-traffic-sim -u tls+wo://localhost:8089 --username simuser --gpsd --roads --mix car:20,truck:5,ems:2,helo:1
+```
+
+From another machine, point `--gpsd` at the server: `--gpsd takserver.lan`.
+gpsd only listens on localhost by default. To allow network clients, start
+it with `-G` (Debian/Ubuntu: add `-G` to `GPSD_OPTIONS` in `/etc/default/gpsd`)
+and make sure its socket listens on all addresses.
+
+Above 8 km radius only major roads are downloaded, to keep the download small.
+If the download fails, the simulator warns and falls back to free movement.
+For machines with no internet access, save the street network on a machine that
+has it, using the same query, and pass it with `--roads-file roads.json`.
+
 ## Connecting over TLS (port 8089)
 
 Most TAK Servers require mutual TLS: the simulator needs a client certificate
@@ -121,6 +150,9 @@ back, which the simulator doesn't need.
 | `--username`, `--password` | | Enroll for a client certificate with a TAK user (port 8446) |
 | `--insecure` | off | Don't verify the server certificate or hostname |
 | `--dry-run` | off | Print CoT to stdout instead of connecting |
+| `--gpsd [HOST[:PORT]]` | | Center on the gpsd position (default `localhost:2947`) |
+| `--roads` | off | Drive ground units on real OpenStreetMap streets |
+| `--roads-file` | | Use a saved Overpass JSON street network (implies `--roads`) |
 | `--lat`, `--lon` | 27.8428, -82.6995 | Center of the operating area |
 | `--radius` | 3000 | Operating radius in meters; units turn back at the edge |
 | `-m`, `--mix` | `car:10` | Units to simulate, e.g. `car:8,truck:2,ems:1,helo:1` |

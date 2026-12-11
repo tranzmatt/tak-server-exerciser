@@ -26,6 +26,7 @@ class Profile:
     max_turn: float  # degrees of random course change per second
     max_accel: float  # m/s of random speed change per second
     hae: float  # height above ellipsoid, meters
+    ground: bool = True  # drives on roads when a road network is loaded
 
 
 PROFILES: dict[str, Profile] = {
@@ -36,7 +37,7 @@ PROFILES: dict[str, Profile] = {
     # Friendly emergency vehicle: fast and twitchy.
     "ems": Profile("ems", "a-f-G-E-V-C", "EMS", 10.0, 40.0, 10.0, 2.0, 10.0),
     # Civilian rotary-wing aircraft.
-    "helo": Profile("helo", "a-n-A-C-H", "HELO", 30.0, 65.0, 3.0, 1.5, 300.0),
+    "helo": Profile("helo", "a-n-A-C-H", "HELO", 30.0, 65.0, 3.0, 1.5, 300.0, ground=False),
 }
 
 

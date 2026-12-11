@@ -1,4 +1,5 @@
 import asyncio
+import json
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -134,3 +135,23 @@ def test_enroll_uses_pytak_and_keeps_scheme(monkeypatch):
 def test_no_username_no_enroll(monkeypatch):
     monkeypatch.setattr(cli.pytak, "resolve_tak_url", None)
     cli.enroll(cfg_for(["-u", "tls://tak.lan:8089"]))  # must not call pytak
+
+
+def test_roads_file_and_fallback(tmp_path, caplog):
+    from test_roads import LAT0, LON0, grid_overpass
+    from tak_traffic_sim.roads import RoadVehicle
+
+    f = tmp_path / "roads.json"
+    f.write_text(json.dumps(grid_overpass()))
+    cfg = cfg_for(["--roads-file", str(f), "-n", "3"])
+    fleet = cli.make_fleet(cfg, parse_mix("car:3"), LAT0, LON0, 800, seed=1)
+    assert all(isinstance(v, RoadVehicle) for v in fleet)
+
+    cfg = cfg_for(["--roads-file", str(tmp_path / "missing.json")])
+    fleet = cli.make_fleet(cfg, parse_mix("car:2"), LAT0, LON0, 800, seed=1)
+    assert len(fleet) == 2 and not any(isinstance(v, RoadVehicle) for v in fleet)
+    assert "move freely" in caplog.text
+
+
+def test_gpsd_unreachable_exits_1():
+    assert cli.main(["--dry-run", "--gpsd", "127.0.0.1:1", "--duration", "1"]) == 1

@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import contextlib
 import getpass
+import json
 import logging
 import os
 import sys
@@ -19,6 +20,8 @@ with warnings.catch_warnings():
     import pytak
 
 from . import __version__
+from .gps import parse_hostport, read_fix
+from .roads import RoadNetwork, build_road_fleet, fetch_osm
 from .sim import PROFILES, Vehicle, build_fleet, parse_mix
 
 SECTION = "tak_traffic_sim"
@@ -134,6 +137,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sim = p.add_argument_group("simulation")
+    sim.add_argument(
+        "--gpsd", nargs="?", const="localhost", metavar="HOST[:PORT]",
+        help="center on the position from gpsd (default localhost:2947); "
+             "overrides --lat/--lon",
+    )
+    sim.add_argument(
+        "--roads", action="store_true",
+        help="drive ground units along real streets, downloaded from "
+             "OpenStreetMap and cached",
+    )
+    sim.add_argument(
+        "--roads-file", metavar="FILE",
+        help="use this Overpass JSON file for the street network instead of downloading",
+    )
     sim.add_argument("--lat", type=float, help=f"center latitude (default {SIM_DEFAULTS['lat']})")
     sim.add_argument("--lon", type=float, help=f"center longitude (default {SIM_DEFAULTS['lon']})")
     sim.add_argument("--radius", type=float,
@@ -196,11 +213,15 @@ def load_config(args: argparse.Namespace, environ=os.environ) -> SectionProxy:
         "interval": "interval",
         "stale": "stale",
         "uid_prefix": "uid_prefix",
+        "gpsd": "gpsd",
+        "roads_file": "roads_file",
     }
     for attr, key in cli_map.items():
         val = getattr(args, attr, None)
         if val is not None:
             cfg[key] = str(val)
+    if args.roads or args.roads_file:
+        cfg["roads"] = "yes"
     if args.count is not None:
         cfg["mix"] = f"car:{args.count}"
     if args.insecure:
@@ -315,6 +336,27 @@ async def run(cfg: SectionProxy, fleet: list[Vehicle], duration: float | None) -
             await task
 
 
+def make_fleet(cfg: SectionProxy, mix, lat: float, lon: float, radius: float,
+               seed: int | None) -> list[Vehicle]:
+    """Build the fleet, on real roads if asked and possible."""
+    if cfg.getboolean("roads", fallback=False):
+        try:
+            if cfg.get("roads_file"):
+                with open(cfg["roads_file"]) as f:
+                    data = json.load(f)
+            else:
+                data = fetch_osm(lat, lon, radius)
+            network = RoadNetwork.from_overpass(data)
+            fleet = build_road_fleet(mix, lat, lon, radius, network, cfg["uid_prefix"], seed)
+            log.info("Road network: %d intersections/points, %d road segments",
+                     len(network.nodes), network.edge_count)
+            return fleet
+        except Exception as exc:  # network down, Overpass busy, no roads here...
+            log.warning("Can't use road network (%s: %s); units will move freely",
+                        type(exc).__name__, exc)
+    return build_fleet(mix, lat, lon, radius, cfg["uid_prefix"], seed)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(
@@ -347,7 +389,17 @@ def main(argv: list[str] | None = None) -> int:
         log.error("Certificate enrollment failed: %s: %s", type(exc).__name__, exc)
         return 1
 
-    fleet = build_fleet(mix, lat, lon, radius, cfg["uid_prefix"], args.seed)
+    if cfg.get("gpsd"):
+        try:
+            host, port = parse_hostport(cfg["gpsd"])
+            log.info("Waiting for a GPS fix from gpsd at %s:%d...", host, port)
+            lat, lon, _alt = read_fix(host, port)
+        except (OSError, ValueError) as exc:
+            log.error("Couldn't get a position from gpsd: %s", exc)
+            return 1
+        log.info("GPS fix: %.6f, %.6f", lat, lon)
+
+    fleet = make_fleet(cfg, mix, lat, lon, radius, args.seed)
     log.info(
         "Simulating %d units (%s) within %.0f m of %.5f,%.5f -> %s every %.1fs",
         len(fleet), cfg["mix"], radius, lat, lon, cfg["COT_URL"], interval,
