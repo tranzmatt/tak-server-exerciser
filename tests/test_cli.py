@@ -2,22 +2,17 @@ import asyncio
 import json
 import xml.etree.ElementTree as ET
 
-import pytest
-
 from tak_traffic_sim import cli
 from tak_traffic_sim.sim import build_fleet, parse_mix
-
 
 def cfg_for(argv, environ=None, tmp_path=None):
     args = cli.build_parser().parse_args(argv)
     return cli.load_config(args, environ=environ or {})
 
-
 def test_defaults():
     cfg = cfg_for([])
     assert cfg["COT_URL"] == "tcp://127.0.0.1:8087"
     assert cfg["mix"] == "car:10"
-
 
 def test_precedence(tmp_path):
     ini = tmp_path / "c.ini"
@@ -33,7 +28,6 @@ def test_precedence(tmp_path):
     assert cfg["radius"] == "750.0"  # CLI beats file
     assert "UNRELATED" not in cfg
 
-
 def test_flags():
     cfg = cfg_for(["-u", "tls://h:8089", "--cert", "c.pem", "--key", "k.pem",
                    "--insecure", "-n", "4"])
@@ -43,15 +37,12 @@ def test_flags():
     assert cfg["PYTAK_TLS_DONT_VERIFY"] == "1"
     assert cfg["mix"] == "car:4"
 
-
 def test_dry_run_overrides_url():
     assert cfg_for(["-u", "tcp://x:1", "--dry-run"])["COT_URL"] == "log://stdout"
-
 
 def test_bad_mix_exits_2(capsys):
     assert cli.main(["--mix", "boat:2", "--dry-run"]) == 2
     assert "unknown vehicle type" in capsys.readouterr().err
-
 
 def test_sends_to_tcp_server():
     """End to end: a fake TAK Server on localhost receives the fleet's CoT."""
@@ -87,7 +78,6 @@ def test_sends_to_tcp_server():
     assert len(car1) >= 3
     assert car1[0].find("point").get("lat") != car1[-1].find("point").get("lat")
 
-
 def test_enrollment_url():
     from urllib.parse import parse_qs, urlparse
 
@@ -97,7 +87,6 @@ def test_enrollment_url():
     assert q == {"host": ["tak.lan:8089"], "username": ["bob"], "token": ["p@ss&word"]}
     default = parse_qs(urlparse(cli.enrollment_url("tls://tak.lan", "u", "p")).query)
     assert default["host"] == ["tak.lan:8089"]
-
 
 def test_enroll_uses_pytak_and_keeps_scheme(monkeypatch):
     seen = {}
@@ -131,11 +120,9 @@ def test_enroll_uses_pytak_and_keeps_scheme(monkeypatch):
     cli.enroll(cfg)
     assert "PYTAK_TLS_DONT_VERIFY" not in cfg
 
-
 def test_no_username_no_enroll(monkeypatch):
     monkeypatch.setattr(cli.pytak, "resolve_tak_url", None)
     cli.enroll(cfg_for(["-u", "tls://tak.lan:8089"]))  # must not call pytak
-
 
 def test_roads_file_and_fallback(tmp_path, caplog):
     from test_roads import LAT0, LON0, grid_overpass
@@ -151,7 +138,6 @@ def test_roads_file_and_fallback(tmp_path, caplog):
     fleet = cli.make_fleet(cfg, parse_mix("car:2"), LAT0, LON0, 800, seed=1)
     assert len(fleet) == 2 and not any(isinstance(v, RoadVehicle) for v in fleet)
     assert "move freely" in caplog.text
-
 
 def test_gpsd_unreachable_exits_1():
     assert cli.main(["--dry-run", "--gpsd", "127.0.0.1:1", "--duration", "1"]) == 1

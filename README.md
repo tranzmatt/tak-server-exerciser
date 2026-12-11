@@ -1,19 +1,33 @@
 # tak-server-exerciser
 
-Exercise a TAK Server and the clients connected to it (ATAK, WinTAK, iTAK, TAK-X…)
-by pushing simulated, moving traffic as Cursor on Target (CoT) events.
+Exercise a TAK Server and the clients connected to it (ATAK, WinTAK, iTAK, TAKX…)
+by filling the map with live and simulated activity around a location, sent as
+Cursor on Target (CoT) events.
 
-This repository has two commands:
+The main command is `tak-exerciser`. It runs as a single service next to the
+TAK Server, so every connected client sees the same data with nothing to
+install on the clients. It combines:
 
-- `tak-traffic-sim` simulates traffic anywhere, optionally on real streets
-  around your GPS position.
-- `tak-transit` relays live bus and train positions from public transit feeds.
+| Source | What appears on the map | Needs |
+|---|---|---|
+| ADS-B | Aircraft near you | Your RTL-SDR decoder (readsb/dump1090) and/or adsb.lol (free, no key) |
+| TomTom | Crashes, jams, closures and roadworks, as colored markers and lines along the road; removed when they clear | Free TomTom API key |
+| Simulation | Cars, trucks, EMS and helicopters, optionally driving on real OpenStreetMap streets | Nothing |
+| Transit | Live buses and trains from a GTFS-Realtime feed (Harford Transit LINK built in) | The agency's feed |
 
-The `tak-traffic-sim` command keeps a fleet of cars, trucks, emergency vehicles
-and helicopters driving around a point you choose. Each unit has a fixed UID,
-so clients move one icon smoothly across the map instead of adding a new one
-with every update. It uses [PyTAK](https://github.com/snstac/pytak) for the
-connection: TCP, TLS with client certificates, TAK data packages, UDP, and
+All of it is centered on a location that can be:
+- **fixed:** `--lat`/`--lon`
+- **from gpsd:** `--gpsd`
+- **a TAK user:** `--follow CALLSIGN`, which follows that user as they move
+
+When the location moves more than `--recenter` meters (1 km by default), the
+area moves with it.
+
+There are also two single-purpose commands: `tak-traffic-sim` (simulation only)
+and `tak-transit` (transit only).
+
+The connection uses [PyTAK](https://github.com/snstac/pytak): TCP, TLS with
+client certificates or username/password enrollment, TAK data packages, and
 automatic reconnects.
 
 ## Install
@@ -27,7 +41,65 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
 ```
 
-## Quick start
+## tak-exerciser quick start
+
+On the TAK Server box, with gpsd and an ADS-B decoder running there:
+
+```bash
+export TOMTOM_API_KEY=your-key
+tak-exerciser -u tls+wo://localhost:8089 --username simuser --gpsd --adsb-local http://localhost:8080/data/aircraft.json --adsb-lol --tomtom -n 15 --roads --transit harford
+```
+
+That command:
+- **Centers on the box's GPS position.** The area for aircraft, incidents and transit is `--radius` (20 km by default).
+- **Aircraft:** reads them from your receiver every 5 seconds, plus adsb.lol every 15 seconds for coverage beyond your antenna.
+- **Incidents:** polls TomTom every 5 minutes. Change that with `--tomtom-interval` to fit your free-tier quota.
+- **Simulation:** drives 15 simulated cars on real streets within 3 km (`--sim-radius`).
+- **Transit:** relays Harford Transit LINK buses that are inside the area.
+
+Other ways to set the location:
+
+```bash
+# Fixed point
+tak-exerciser --lat 39.5095 --lon -76.1641 --adsb-lol --tomtom -n 10 -u tcp://takserver:8087
+
+# Follow a TAK user. The service watches the server for that callsign's
+# position reports, and re-centers as they move.
+tak-exerciser --follow "Bravo 1" --adsb-lol --tomtom -n 10 -u tls://takserver:8089 --username simuser
+```
+
+`--follow` needs to read from the server, so it ignores a `+wo` in the URL.
+The service's own user must be able to see the followed user, so put them in the
+same TAK Server group.
+
+The decoder's JSON address depends on your setup. Common ones:
+- readsb: `http://HOST:8080/data/aircraft.json`
+- dump1090-fa or SkyAware: `http://HOST/skyaware/data/aircraft.json`
+- tar1090: `http://HOST/tar1090/data/aircraft.json`
+
+Run `tak-exerciser --help` for every option. Any option can also go in a config
+file; see `config.example.ini`.
+
+### What it sends
+
+- **Aircraft:** UID `ICAO-<hex>`; callsign is the flight number or
+  registration. Rotorcraft, UAVs and airport ground vehicles get their own CoT
+  types. Remarks give altitude, speed and squawk, and lead with
+  emergency squawks (7500/7600/7700).
+- **Incidents:** a spot marker colored by type and severity:
+  - red: crashes, major jams
+  - orange: roadworks, lane closures, moderate jams
+  - yellow: minor jams
+  - black: closures
+  - blue: weather
+
+  Jams, closures and roadworks also get a line along the affected road.
+  Remarks give the description, delay and length. When an incident clears, its
+  marker and line are deleted.
+- **Simulated units:** as described below.
+- **Transit:** see `tak-transit` below.
+
+## tak-traffic-sim quick start
 
 Send 10 cars over plain TCP to a server on this machine (TAK Server's
 unsecured CoT input defaults to port 8087):

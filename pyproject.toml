@@ -16,6 +16,7 @@ test = ["pytest>=7"]
 [project.scripts]
 tak-traffic-sim = "tak_traffic_sim.cli:main"
 tak-transit = "tak_traffic_sim.transit:main"
+tak-exerciser = "tak_traffic_sim.exerciser:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "tak_traffic_sim.__version__" }

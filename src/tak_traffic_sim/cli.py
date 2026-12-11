@@ -333,12 +333,18 @@ async def run(cfg: SectionProxy, fleet: list[Vehicle], duration: float | None) -
 async def run_worker(cfg: SectionProxy, make_worker, duration: float | None = None) -> None:
     """Run ``make_worker(tx_queue)`` against the TAK Server, reconnecting on
     network errors, optionally for a limited ``duration`` in seconds."""
+    await run_workers(cfg, lambda clitool: [make_worker(clitool.tx_queue)], duration)
+
+
+async def run_workers(cfg: SectionProxy, make_workers, duration: float | None = None) -> None:
+    """Like ``run_worker``, but ``make_workers(clitool)`` returns a list of
+    workers, which can use both ``clitool.tx_queue`` and ``clitool.rx_queue``."""
 
     async def run_once() -> None:
         # Fresh CLITool and queues for each connection attempt.
         clitool = pytak.CLITool(cfg)
         await clitool.setup()
-        clitool.add_tasks({make_worker(clitool.tx_queue)})
+        clitool.add_tasks(set(make_workers(clitool)))
         await clitool.run()
 
     supervise = getattr(pytak, "supervise_with_reconnect", None)
