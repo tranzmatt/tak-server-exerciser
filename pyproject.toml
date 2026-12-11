@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tak-server-exerciser"
+dynamic = ["version"]
+description = "Push simulated moving traffic to a TAK Server as Cursor on Target events"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pytak[with-crypto]>=6.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+tak-traffic-sim = "tak_traffic_sim.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "tak_traffic_sim.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

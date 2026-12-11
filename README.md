@@ -1,1 +1,131 @@
 # tak-server-exerciser
+
+Exercise a TAK Server and the clients connected to it (ATAK, WinTAK, iTAK, TAK-X…)
+by pushing simulated, moving traffic as Cursor on Target (CoT) events.
+
+The `tak-traffic-sim` command keeps a fleet of cars, trucks, emergency vehicles
+and helicopters driving around a point you choose. Each unit has a fixed UID,
+so clients move one icon smoothly across the map instead of adding a new one
+with every update. It uses [PyTAK](https://github.com/snstac/pytak) for the
+connection: TCP, TLS with client certificates, TAK data packages, UDP, and
+automatic reconnects.
+
+## Install
+
+Python 3.9 or later.
+
+```bash
+git clone https://github.com/tranzmatt/tak-server-exerciser.git
+cd tak-server-exerciser
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e .
+```
+
+## Quick start
+
+Send 10 cars over plain TCP to a server on this machine (TAK Server's
+unsecured CoT input defaults to port 8087):
+
+```bash
+tak-traffic-sim -u tcp://127.0.0.1:8087
+```
+
+Use a mix of unit types around a different location:
+
+```bash
+tak-traffic-sim -u tcp://tak.local:8087 --lat 38.8895 --lon -77.0353 --radius 5000 --mix car:15,truck:4,ems:2,helo:2
+```
+
+Print the CoT XML instead of sending it, to see what goes on the wire:
+
+```bash
+tak-traffic-sim --dry-run --mix car:2 --duration 5
+```
+
+Stop with Ctrl-C. Icons on the clients go stale, and then disappear, after
+`--stale` seconds without updates (60 by default).
+
+## Connecting over TLS (port 8089)
+
+Most TAK Servers require mutual TLS. Either give the certificate files directly:
+
+```bash
+tak-traffic-sim -u tls+wo://tak.example.com:8089 --cert client.pem --key client.key --cafile ca.pem
+```
+
+…or hand it the same data package (`.zip`) you would import into WinTAK, which
+supplies the server address and certificates:
+
+```bash
+tak-traffic-sim -p MyServer.zip
+```
+
+The `+wo` (write-only) suffix tells PyTAK not to read what the server sends
+back, which the simulator doesn't need. For a lab server with a self-signed
+certificate, add `--insecure` to skip server certificate and hostname checks.
+
+## Options
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-u`, `--url` | `tcp://127.0.0.1:8087` | CoT destination: `tcp://`, `tls://`, `udp://`, `log://stdout`… |
+| `-p`, `--package` | | TAK data package that sets URL and certificates |
+| `--cert`, `--key`, `--cafile` | | Client certificate, key, and CA (PEM) |
+| `--cert-password` | | Password for the certificate or key |
+| `--insecure` | off | Don't verify the server certificate or hostname |
+| `--dry-run` | off | Print CoT to stdout instead of connecting |
+| `--lat`, `--lon` | 27.8428, -82.6995 | Center of the operating area |
+| `--radius` | 3000 | Operating radius in meters; units turn back at the edge |
+| `-m`, `--mix` | `car:10` | Units to simulate, e.g. `car:8,truck:2,ems:1,helo:1` |
+| `-n`, `--count` | | Shortcut for `--mix car:N` |
+| `-i`, `--interval` | 2.0 | Seconds between position updates |
+| `--stale` | 60 | Seconds before an icon goes stale on the clients |
+| `--uid-prefix` | `TRAFFIC-SIM` | UID prefix; use different prefixes to run several simulators at once |
+| `--seed` | | Random seed for a repeatable run |
+| `--duration` | | Stop after this many seconds |
+| `-c`, `--config` | | INI file (see below) |
+| `-v`, `--verbose` | off | Debug logging |
+
+### Unit types
+
+| Name | CoT type | Callsigns | Speed (m/s) | Altitude (m) |
+|---|---|---|---|---|
+| `car` | `a-n-G-E-V-C` (neutral civilian vehicle) | CAR-01… | 5–32 | 10 |
+| `truck` | `a-n-G-E-V-C` | TRUCK-01… | 4–25 | 10 |
+| `ems` | `a-f-G-E-V-C` (friendly civilian vehicle) | EMS-01… | 10–40 | 10 |
+| `helo` | `a-n-A-C-H` (neutral civilian rotary wing) | HELO-01… | 30–65 | 300 |
+
+## Config file and environment variables
+
+Copy `config.example.ini` to `config.ini`, edit it, and run
+`tak-traffic-sim -c config.ini`. Any PyTAK setting can go in the
+`[tak_traffic_sim]` section, such as `PYTAK_TLS_CLIENT_CERT` or `PYTAK_NO_HELLO`.
+The usual PyTAK environment variables (`COT_URL`, `PREF_PACKAGE`,
+`PYTAK_TLS_*`) work too.
+
+Settings are applied in this order, with later ones winning: built-in defaults,
+the config file, environment variables, then command-line flags.
+
+## Load testing
+
+To put more load on the server, raise the unit count and shorten the interval:
+`-n 500 -i 1` sends about 500 events a second. You can also run several copies
+at once with different `--uid-prefix` values, so their units don't overwrite
+each other.
+
+## Real traffic instead of simulated
+
+PyTAK has companion gateways that send live data to the same server:
+[adsbcot](https://github.com/snstac/adsbcot) for aircraft and
+[aiscot](https://github.com/snstac/aiscot) for ships.
+
+## Development
+
+```bash
+pip install -e '.[test]'
+pytest
+```
+
+The tests cover the movement model and CoT output, and an end-to-end test sends
+traffic to a fake TCP TAK Server on localhost. GitHub Actions runs them on every
+push.

@@ -1,0 +1,284 @@
+"""Command-line entry point: push simulated traffic to a TAK Server with PyTAK."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import logging
+import os
+import sys
+import warnings
+from configparser import ConfigParser, SectionProxy
+
+with warnings.catch_warnings():
+    # PyTAK warns at import time about optional extras we may not need.
+    warnings.simplefilter("ignore", UserWarning)
+    import pytak
+
+from . import __version__
+from .sim import PROFILES, Vehicle, build_fleet, parse_mix
+
+SECTION = "tak_traffic_sim"
+log = logging.getLogger("tak_traffic_sim")
+
+# Defaults for simulation settings. Each can be set in the config file
+# (lower-case key in the [tak_traffic_sim] section) or on the command line.
+SIM_DEFAULTS = {
+    "lat": "27.8428",
+    "lon": "-82.6995",
+    "radius": "3000",
+    "mix": "car:10",
+    "interval": "2.0",
+    "stale": "60",
+    "uid_prefix": "TRAFFIC-SIM",
+}
+
+# PyTAK settings we read from the environment as well as the config file.
+PYTAK_ENV_KEYS = (
+    "COT_URL",
+    "PREF_PACKAGE",
+    "PYTAK_TLS_CLIENT_CERT",
+    "PYTAK_TLS_CLIENT_KEY",
+    "PYTAK_TLS_CLIENT_CAFILE",
+    "PYTAK_TLS_CLIENT_PASSWORD",
+    "PYTAK_TLS_DONT_VERIFY",
+    "PYTAK_TLS_DONT_CHECK_HOSTNAME",
+    "PYTAK_NO_HELLO",
+    "DEBUG",
+)
+
+
+class TrafficWorker(pytak.QueueWorker):
+    """Moves the fleet and queues one CoT event per vehicle every interval."""
+
+    def __init__(self, queue, config: SectionProxy, fleet: list[Vehicle],
+                 interval: float, stale: float) -> None:
+        super().__init__(queue, config)
+        self.fleet = fleet
+        self.interval = interval
+        self.stale = stale
+
+    async def handle_data(self, data: bytes) -> None:
+        await self.put_queue(data)
+
+    async def run(self, _number_of_iterations: int = -1) -> None:
+        loop = asyncio.get_running_loop()
+        last = None
+        updates = 0
+        while True:
+            now = loop.time()
+            # Move by real elapsed time, so speeds stay right under load.
+            dt = 0.0 if last is None else now - last
+            last = now
+            for vehicle in self.fleet:
+                if dt:
+                    vehicle.move(dt)
+                await self.handle_data(vehicle.to_cot(stale_seconds=self.stale))
+            updates += 1
+            if updates == 1 or updates % 30 == 0:
+                log.info("Update %d: queued %d events", updates, len(self.fleet))
+            await asyncio.sleep(self.interval)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="tak-traffic-sim",
+        description=(
+            "Push simulated, moving traffic to a TAK Server as Cursor on Target "
+            "events, so connected clients (ATAK, WinTAK, iTAK, TAK-X...) "
+            "have something to display."
+        ),
+        epilog=(
+            "Vehicle types: " + ", ".join(
+                f"{p.name} ({p.cot_type})" for p in PROFILES.values()
+            )
+            + ". Settings can also come from a config file ([tak_traffic_sim] "
+            "section) or from environment variables such as COT_URL and "
+            "PYTAK_TLS_CLIENT_CERT. Command-line flags win."
+        ),
+    )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("-c", "--config", help="INI config file with a [tak_traffic_sim] section")
+
+    conn = p.add_argument_group("connection")
+    conn.add_argument(
+        "-u", "--url",
+        help="TAK Server CoT URL, e.g. tcp://host:8087 or tls://host:8089 "
+             "(default: tcp://127.0.0.1:8087). Use log://stdout to print instead.",
+    )
+    conn.add_argument("-p", "--package", help="TAK data package .zip (sets URL and certs)")
+    conn.add_argument("--cert", help="client certificate (PEM, or .p12 with --cert-password)")
+    conn.add_argument("--key", help="client private key (PEM)")
+    conn.add_argument("--cafile", help="CA certificate(s) for verifying the server (PEM)")
+    conn.add_argument("--cert-password", help="password for the client cert/key")
+    conn.add_argument(
+        "--insecure", action="store_true",
+        help="don't verify the server certificate or hostname (self-signed lab servers)",
+    )
+    conn.add_argument(
+        "--dry-run", action="store_true",
+        help="print CoT XML to stdout instead of connecting (same as --url log://stdout)",
+    )
+
+    sim = p.add_argument_group("simulation")
+    sim.add_argument("--lat", type=float, help=f"center latitude (default {SIM_DEFAULTS['lat']})")
+    sim.add_argument("--lon", type=float, help=f"center longitude (default {SIM_DEFAULTS['lon']})")
+    sim.add_argument("--radius", type=float,
+                     help=f"operating radius in meters (default {SIM_DEFAULTS['radius']})")
+    sim.add_argument("-n", "--count", type=int,
+                     help="number of cars (shortcut for --mix car:N)")
+    sim.add_argument("-m", "--mix",
+                     help=f"vehicle mix, e.g. car:8,truck:2,ems:1,helo:1 "
+                          f"(default {SIM_DEFAULTS['mix']})")
+    sim.add_argument("-i", "--interval", type=float,
+                     help=f"seconds between updates (default {SIM_DEFAULTS['interval']})")
+    sim.add_argument("--stale", type=float,
+                     help=f"seconds until an icon goes stale if updates stop "
+                          f"(default {SIM_DEFAULTS['stale']})")
+    sim.add_argument("--uid-prefix",
+                     help=f"prefix for event UIDs; use different prefixes to run several "
+                          f"simulators at once (default {SIM_DEFAULTS['uid_prefix']})")
+    sim.add_argument("--seed", type=int, help="random seed for repeatable runs")
+    sim.add_argument("--duration", type=float, help="stop after this many seconds")
+    sim.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    return p
+
+
+def load_config(args: argparse.Namespace, environ=os.environ) -> SectionProxy:
+    """Merge settings: defaults < config file < environment < command line."""
+    parser = ConfigParser(interpolation=None)
+    parser.optionxform = str  # keep PyTAK's upper-case keys as-is
+    parser[SECTION] = {}
+    cfg = parser[SECTION]
+
+    cfg["COT_URL"] = "tcp://127.0.0.1:8087"
+    for k, v in SIM_DEFAULTS.items():
+        cfg[k] = v
+
+    if args.config:
+        if not os.path.exists(args.config):
+            raise SystemExit(f"config file not found: {args.config}")
+        file_cfg = ConfigParser(interpolation=None)
+        file_cfg.optionxform = str
+        file_cfg.read(args.config)
+        if file_cfg.has_section(SECTION):
+            for k, v in file_cfg[SECTION].items():
+                cfg[k] = v
+
+    for key in PYTAK_ENV_KEYS:
+        if environ.get(key):
+            cfg[key] = environ[key]
+
+    cli_map = {
+        "url": "COT_URL",
+        "package": "PREF_PACKAGE",
+        "cert": "PYTAK_TLS_CLIENT_CERT",
+        "key": "PYTAK_TLS_CLIENT_KEY",
+        "cafile": "PYTAK_TLS_CLIENT_CAFILE",
+        "cert_password": "PYTAK_TLS_CLIENT_PASSWORD",
+        "lat": "lat",
+        "lon": "lon",
+        "radius": "radius",
+        "mix": "mix",
+        "interval": "interval",
+        "stale": "stale",
+        "uid_prefix": "uid_prefix",
+    }
+    for attr, key in cli_map.items():
+        val = getattr(args, attr, None)
+        if val is not None:
+            cfg[key] = str(val)
+    if args.count is not None:
+        cfg["mix"] = f"car:{args.count}"
+    if args.insecure:
+        cfg["PYTAK_TLS_DONT_VERIFY"] = "1"
+        cfg["PYTAK_TLS_DONT_CHECK_HOSTNAME"] = "1"
+    if args.dry_run:
+        cfg["COT_URL"] = "log://stdout"
+        cfg.pop("PREF_PACKAGE", None)
+    if args.verbose:
+        cfg["DEBUG"] = "1"
+    return cfg
+
+
+def apply_pref_package(cfg: SectionProxy) -> None:
+    """Fill COT_URL and TLS cert paths from a TAK data package, if one is given."""
+    package = cfg.get("PREF_PACKAGE")
+    if not package:
+        return
+    if not os.path.exists(package):
+        raise SystemExit(f"data package not found: {package}")
+    log.info("Reading connection settings from data package %s", package)
+    for k, v in pytak.read_pref_package(package).items():
+        if v:
+            cfg[k] = v
+
+
+async def run(cfg: SectionProxy, fleet: list[Vehicle], duration: float | None) -> None:
+    interval = float(cfg["interval"])
+    stale = float(cfg["stale"])
+
+    async def run_once() -> None:
+        # Fresh CLITool and queues per connection; the fleet keeps moving
+        # across reconnects so icons don't jump.
+        clitool = pytak.CLITool(cfg)
+        await clitool.setup()
+        clitool.add_tasks({TrafficWorker(clitool.tx_queue, cfg, fleet, interval, stale)})
+        await clitool.run()
+
+    supervise = getattr(pytak, "supervise_with_reconnect", None)
+    main = supervise(cfg, run_once) if supervise else run_once()
+
+    if duration is None:
+        await main
+        return
+    task = asyncio.ensure_future(main)
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=duration)
+    except asyncio.TimeoutError:
+        log.info("Duration of %.0fs reached, stopping", duration)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+    cfg = load_config(args)
+
+    try:
+        mix = parse_mix(cfg["mix"])
+        lat, lon = float(cfg["lat"]), float(cfg["lon"])
+        radius, interval = float(cfg["radius"]), float(cfg["interval"])
+    except ValueError as exc:
+        print(f"tak-traffic-sim: error: {exc}", file=sys.stderr)
+        return 2
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        print("tak-traffic-sim: error: lat/lon out of range", file=sys.stderr)
+        return 2
+    if radius <= 0 or interval <= 0:
+        print("tak-traffic-sim: error: radius and interval must be > 0", file=sys.stderr)
+        return 2
+
+    apply_pref_package(cfg)
+
+    fleet = build_fleet(mix, lat, lon, radius, cfg["uid_prefix"], args.seed)
+    log.info(
+        "Simulating %d units (%s) within %.0f m of %.5f,%.5f -> %s every %.1fs",
+        len(fleet), cfg["mix"], radius, lat, lon, cfg["COT_URL"], interval,
+    )
+    try:
+        asyncio.run(run(cfg, fleet, args.duration))
+    except KeyboardInterrupt:
+        log.info("Stopped")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
