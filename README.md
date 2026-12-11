@@ -23,7 +23,8 @@ python3 tak_exerciser.py --host tak.example.com --port 8089 --tls \
   --ca-file ca.pem --cert-file client.pem --key-file client.key
 ```
 
-TLS verifies the server certificate and hostname. Without `--tls`, the
+TLS 1.2 or newer is required, and the server certificate and hostname are
+verified. Without `--tls`, the
 connection is unencrypted and provides no authentication. Server port
 configuration varies; the default port is 8087 even when `--tls` is set.
 Run `python3 tak_exerciser.py --help` for all options.

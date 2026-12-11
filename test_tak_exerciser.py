@@ -2,8 +2,10 @@ import contextlib
 from datetime import datetime
 import io
 import socket
+import ssl
 import threading
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 import tak_exerciser
@@ -62,6 +64,23 @@ class ExerciserTests(unittest.TestCase):
             with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     tak_exerciser.parse_args(["--host", "localhost"] + options)
+
+    def test_tls_configures_verification_and_client_certificate(self):
+        args = tak_exerciser.parse_args([
+            "--host", "tak.example.com", "--tls", "--ca-file", "ca.pem",
+            "--cert-file", "client.pem", "--key-file", "client.key", "--count", "1",
+        ])
+        with mock.patch.object(tak_exerciser.ssl, "create_default_context") as create_context, \
+                mock.patch.object(tak_exerciser.socket, "create_connection") as connect, \
+                contextlib.redirect_stdout(io.StringIO()):
+            tak_exerciser.run(args)
+        create_context.assert_called_once_with(cafile="ca.pem")
+        context = create_context.return_value
+        self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+        context.load_cert_chain.assert_called_once_with("client.pem", "client.key")
+        context.wrap_socket.assert_called_once_with(
+            connect.return_value.__enter__.return_value, server_hostname="tak.example.com"
+        )
 
 
 if __name__ == "__main__":

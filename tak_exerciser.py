@@ -83,6 +83,7 @@ def run(args):
     context = None
     if args.tls:
         context = ssl.create_default_context(cafile=args.ca_file)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         if args.cert_file:
             context.load_cert_chain(args.cert_file, args.key_file)
 
