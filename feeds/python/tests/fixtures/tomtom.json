@@ -1,0 +1,145 @@
+{
+ "incidents": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -82.5,
+      27.9
+     ],
+     [
+      -82.49,
+      27.91
+     ],
+     [
+      -82.48,
+      27.92
+     ]
+    ]
+   },
+   "properties": {
+    "id": "abc1",
+    "iconCategory": 6,
+    "magnitudeOfDelay": 3,
+    "delay": 420,
+    "length": 3218,
+    "from": "Exit 40",
+    "to": "Exit 42",
+    "roadNumbers": [
+     "I-275"
+    ],
+    "events": [
+     {
+      "description": "Queuing traffic",
+      "code": 115,
+      "iconCategory": 6
+     }
+    ],
+    "endTime": "2099-01-01T00:00:00Z"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -82.4,
+     27.95
+    ]
+   },
+   "properties": {
+    "id": "pt1",
+    "iconCategory": 1,
+    "magnitudeOfDelay": 1,
+    "events": [
+     {
+      "description": "Accident"
+     }
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       -82.3,
+       28.0
+      ],
+      [
+       -82.31,
+       28.01
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "id": "rw1",
+    "iconCategory": 9,
+    "magnitudeOfDelay": 0,
+    "roadNumbers": [
+     "US-301"
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "id": "nogeom"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -82.8,
+      27.96
+     ],
+     [
+      -82.799,
+      27.9601
+     ]
+    ]
+   },
+   "properties": {
+    "id": "cl2",
+    "iconCategory": 8,
+    "magnitudeOfDelay": 4,
+    "from": "Court St",
+    "to": "Franklin St",
+    "length": 100
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -82.8,
+      27.96
+     ],
+     [
+      -82.799,
+      27.9601
+     ]
+    ]
+   },
+   "properties": {
+    "id": "cl1",
+    "iconCategory": 8,
+    "magnitudeOfDelay": 4,
+    "from": "Franklin St",
+    "to": "Court St",
+    "length": 100
+   }
+  }
+ ]
+}

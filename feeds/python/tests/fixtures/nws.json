@@ -1,0 +1,4 @@
+{"features": [
+ {"id": "x", "geometry": null, "properties": {"id": "urn:oid:1", "event": "Wind Advisory", "headline": "Wind Advisory until 7PM", "areaDesc": "Fairfax", "severity": "Moderate", "urgency": "Expected", "expires": "2026-12-14T19:00:00-05:00"}},
+ {"id": "y", "geometry": {"type": "Polygon", "coordinates": [[[-77.0,38.0],[-76.0,38.0],[-76.0,39.0],[-77.0,39.0],[-77.0,38.0]]]}, "properties": {"id": "urn:oid:2", "event": "Flood Watch"}}
+]}

@@ -1,0 +1,36 @@
+# Credentials and certificates: never commit
+*.p12
+*.pfx
+*.jks
+*.pem
+*.key
+*.crt
+*.csr
+# Local config (copy config.example.toml to config.toml)
+config.toml
+python/config.toml
+*.local.toml
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Android / Gradle (future)
+.gradle/
+local.properties
+*.keystore
+*.apk
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+config/

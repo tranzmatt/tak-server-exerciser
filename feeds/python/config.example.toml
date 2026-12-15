@@ -1,0 +1,94 @@
+# Copy to config.toml (git-ignored) and edit.  Paths are relative to this file.
+
+[server]
+host = "tak.example.org"
+port = 8089                  # 8089 = TLS, 8087 = plain TCP (set protocol = "tcp")
+protocol = "tls"
+
+# Client certificate: either PEM files ...
+# cert_file = "certs/exerciser.pem"
+# key_file  = "certs/exerciser.key"
+# ... or a PKCS#12 bundle (password read from the environment, never stored here):
+p12_file = "certs/exerciser.p12"
+p12_password_env = "TAK_P12_PASSWORD"
+
+ca_file = "certs/root-ca.pem"
+tls_verify = "ca"            # "full" = also check hostname, "ca" = chain only, "none" = insecure
+
+[keys]
+# API keys come from the environment first, then from this file (parsed, never executed).
+# file = "~/.bashrc.keys"
+
+[identity]
+callsign = "EXERCISER"
+uid = "tak-exerciser-1"
+send_pli = true              # show the exerciser itself on the map
+pli_interval = 30
+
+[run]
+send_rate = 50               # max CoT events per second
+stats_interval = 30
+
+# Follow a real GPS: an extra area is kept centred on the gpsd position, and the exerciser's
+# own marker moves with it. gpsd must listen on the network (start it with -G).
+# [gpsd]
+# enabled = true
+# host = "gpsd.example.org"
+# port = 2947
+# radius_km = 150
+
+# One or more areas to populate (radius in km; ADS-B caps at ~463 km).
+[[area]]
+name = "Washington DC"
+lat = 38.8977
+lon = -77.0365
+radius_km = 150
+
+# [[area]]
+# name = "San Francisco"
+# lat = 37.7749
+# lon = -122.4194
+# radius_km = 100
+
+# Feeds: omit this whole block to run all feeds with defaults.
+[feeds.adsb]                 # live aircraft (adsb.lol)
+enabled = true
+interval = 15
+max_entities = 500
+
+[feeds.usgs]                 # earthquakes
+enabled = true
+feed = "2.5_day"             # e.g. significant_day, 4.5_week, all_hour
+filter_to_areas = true
+
+[feeds.nws]                  # US weather alerts drawn as zone shapes
+enabled = true
+shapes = true                # false = markers only
+max_shapes_per_alert = 6
+
+[feeds.nws_obs]              # current conditions at nearby airports/stations
+enabled = true
+max_stations = 15
+
+[feeds.eonet]                # NASA natural events: wildfires, storms, volcanoes
+enabled = true
+
+[feeds.traffic]              # live incidents (TomTom): needs a free key in $TOMTOM_API_KEY
+enabled = true
+radius_km = 40               # keep <= 45 for one request per poll (free tier ~2,500 requests/day)
+interval = 300
+# Cleaner map: hide roadworks (9) and lane closures (7), keep closures, jams, crashes.
+# emoji = true             # category emoji in the callsign (set false to turn off)
+# skip_categories = [7, 9]
+# min_magnitude = 2          # 0 all, 1 minor, 2 moderate, 3 major, 4 closures
+
+[feeds.firms]                # satellite fire hotspots: needs a free key in $FIRMS_MAP_KEY
+enabled = true
+# sources = ["VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT"]
+# day_range = 1              # 1-5 days back
+# min_confidence = "nominal" # low | nominal | high
+
+[feeds.ais]                  # live ships (stream): needs a free key in $AISSTREAM_API_KEY
+enabled = true
+radius_km = 60               # box around each area
+min_update_seconds = 15      # at most one update per ship per 15 s

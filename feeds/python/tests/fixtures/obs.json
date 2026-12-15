@@ -1,0 +1,4 @@
+{"properties": {"timestamp": "2026-12-14T22:55:00+00:00", "textDescription": "Mostly Cloudy",
+ "temperature": {"value": 24, "unitCode": "wmoUnit:degC"}, "windSpeed": {"value": 20.376, "unitCode": "wmoUnit:km_h-1"},
+ "windDirection": {"value": 180}, "windGust": {"value": null}, "barometricPressure": {"value": 100846.66},
+ "relativeHumidity": {"value": 94.1}, "visibility": {"value": 16093.44}, "elevation": {"value": 3.0}}}

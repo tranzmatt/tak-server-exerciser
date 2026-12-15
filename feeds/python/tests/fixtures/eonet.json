@@ -1,0 +1,4 @@
+{"events": [
+ {"id": "EONET_1", "title": "Some Fire", "categories": [{"title": "Wildfires"}], "geometry": [{"date": "2026-01-01T00:00:00Z", "type": "Point", "coordinates": [-78.6, 38.9], "magnitudeValue": 1560.0, "magnitudeUnit": "acres"}]},
+ {"id": "EONET_2", "title": "No geometry", "categories": [], "geometry": []}
+]}

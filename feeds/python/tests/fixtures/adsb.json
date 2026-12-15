@@ -1,0 +1,5 @@
+{"ac": [
+ {"hex": "a6e376", "flight": "JIA5284 ", "r": "N543EA", "t": "CRJ7", "alt_baro": 24700, "alt_geom": 25025, "gs": 449.7, "track": 96.26, "squawk": "1436", "emergency": "none", "category": "A3", "lat": 39.229202, "lon": -79.041138},
+ {"hex": "abc123", "alt_baro": "ground", "gs": 0, "category": "A7", "emergency": "general", "lat": 38.9, "lon": -77.0, "r": "N1HELO"},
+ {"hex": "nopos1", "flight": "NOPOS"}
+]}
