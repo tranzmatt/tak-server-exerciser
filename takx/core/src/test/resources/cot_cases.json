@@ -1,0 +1,23 @@
+[
+  {"name": "minimal", "uid": "u1", "type": "a-n-A-C-F", "lat": 10, "lon": 20},
+  {"name": "full_track", "uid": "exerciser-adsb-abc123", "type": "a-n-A-C-F", "lat": 27.9506, "lon": -82.4572,
+   "hae": 100.55, "ce": 50, "le": 20, "how": "h-e", "callsign": "N123AB", "remarks": "ICAO ABC123, type B738",
+   "course": 370, "speed_ms": -3, "stale_seconds": 60},
+  {"name": "course_rounds_to_360", "uid": "u2", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "course": 359.96, "speed_ms": 5},
+  {"name": "speed_only", "uid": "u3", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "speed_ms": 5.55},
+  {"name": "unknown_hae", "uid": "u4", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "hae": 9999999.0},
+  {"name": "negative_zero_rounding", "uid": "u5", "type": "a-n-A-C-F", "lat": -0.0000004, "lon": -0.0000004, "hae": -0.04},
+  {"name": "special_chars", "uid": "u&<>\"'6", "type": "b-m-p-s-m", "lat": 1, "lon": 2,
+   "callsign": "A&B <x> \"q\" 'z'\nline2\ttab é 漢 🚀", "remarks": "r&r <b> \"q\" 'z'\nline2\ttab é 漢 🚀"},
+  {"name": "spot_marker_colored", "uid": "u7", "type": "b-m-p-s-m", "lat": 1, "lon": 2, "how": "h-e", "color": -1630690, "callsign": "Fire"},
+  {"name": "color_with_explicit_icon", "uid": "u8", "type": "b-m-p-s-m", "lat": 1, "lon": 2, "color": -1630690, "icon": "my/set/icon.png"},
+  {"name": "explicit_icon_only", "uid": "u9", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "icon": "my/set/icon.png"},
+  {"name": "color_on_non_spot", "uid": "u10", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "color": -16711936},
+  {"name": "polygon", "uid": "u11", "type": "u-d-f", "lat": 27.5, "lon": -82.5, "callsign": "Alert",
+   "shape": [[-82.0, 27.0], [-82.1, 27.0], [-82.1, 27.1]], "stroke_color": -65536, "fill_color": 1862270976, "stroke_weight": 3},
+  {"name": "polygon_defaults", "uid": "u12", "type": "u-d-f", "lat": 27.5, "lon": -82.5,
+   "shape": [[-82.0, 27.0], [-82.1, 27.0]]},
+  {"name": "stale_custom", "uid": "u13", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "stale_seconds": 3600.5},
+  {"name": "empty_strings_are_skipped", "uid": "u14", "type": "a-n-A-C-F", "lat": 1, "lon": 2, "callsign": "", "remarks": ""},
+  {"name": "extreme_coords", "uid": "u15", "type": "a-n-A-C-F", "lat": 90, "lon": -180}
+]
