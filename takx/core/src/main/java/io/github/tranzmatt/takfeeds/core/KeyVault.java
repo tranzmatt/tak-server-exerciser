@@ -1,16 +1,10 @@
 package io.github.tranzmatt.takfeeds.core;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -22,7 +16,6 @@ import java.util.Map;
  */
 public final class KeyVault {
     private static final System.Logger LOG = System.getLogger("tak-feeds");
-    private static final boolean POSIX = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
 
     private final Path file;
 
@@ -39,36 +32,10 @@ public final class KeyVault {
                 text.append(name).append('=').append(v).append('\n');
             }
         }
-        Path dir = file.toAbsolutePath().getParent();
-        Path temp = null;
         try {
-            if (POSIX) {
-                FileAttribute<?> dirOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
-                Files.createDirectories(dir, dirOnly);
-                FileAttribute<?> fileOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
-                temp = Files.createTempFile(dir, "custom-keys", ".tmp", fileOnly);
-            } else {
-                Files.createDirectories(dir);
-                temp = Files.createTempFile(dir, "custom-keys", ".tmp");
-                ownerOnly(temp.toFile());
-            }
-            Files.write(temp, text.toString().getBytes(StandardCharsets.UTF_8));
-            try {
-                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
-            temp = null;
+            OwnerOnlyFile.write(file, text.toString().getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new UncheckedIOException("could not save the keys", new IOException(e.getClass().getSimpleName()));
-        } finally {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException ignored) {
-                    // nothing more can be done about a leftover temporary file
-                }
-            }
         }
     }
 
@@ -106,14 +73,6 @@ public final class KeyVault {
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "saved keys could not be deleted: {0}", e.getClass().getSimpleName());
         }
-    }
-
-    private static void ownerOnly(File f) {
-        f.setReadable(false, false);
-        f.setWritable(false, false);
-        f.setExecutable(false, false);
-        f.setReadable(true, true);
-        f.setWritable(true, true);
     }
 
     @Override

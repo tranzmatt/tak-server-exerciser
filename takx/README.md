@@ -66,7 +66,11 @@ there is no toolbar button to find.)
   settings never contain a key. **No feed uses these keys yet** (traffic, fires and ships arrive in later
   slices); this is the part that finds and protects them. Key values are never shown, saved in the plugin's
   settings, or written to the log: they are masked in every error message.
-- Choices are saved through TAKX. No API keys or passwords are ever saved or shown.
+- Choices are saved two ways: through TAKX when it closes normally, and in the plugin's own file
+  `~/.tak-feeds/settings.json` (your home folder, readable only by you), which is written within a few seconds of
+  any change. The file means your choice (client, gpsd or pinned spot, the pin, the radius and the rest) is still
+  there if TAKX is killed or crashes, and it wins over TAKX's older copy. It holds no API keys or passwords; those
+  are never saved or shown.
 
 Every 60 seconds a line is written to `takx.log`: `tak-feeds: local=<n> server=<n> position=... feeds=...`.
 

@@ -26,6 +26,7 @@ import io.github.tranzmatt.takfeeds.core.HttpSource;
 import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
 import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.KeyVault;
+import io.github.tranzmatt.takfeeds.core.SettingsAutoSaver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -66,6 +67,9 @@ public class TakFeedsPlugin extends AAppPlugin {
     private final IGlobeManager globes;
     private final ITakServerConnectionManager servers;
     private final Settings settings = new Settings();
+    /** The plugin's own copy of the settings, in this user's home: it survives TAKX being killed instead of closed. */
+    private final SettingsAutoSaver saver = new SettingsAutoSaver(settings,
+            java.nio.file.Path.of(System.getProperty("user.home"), ".tak-feeds", "settings.json"));
     private final KeyResolver keys = new KeyResolver(settings, System::getenv);
     /** Typed keys the user chose to remember: this operating-system user's own folder, never a shared one. */
     private final KeyVault vault = new KeyVault(java.nio.file.Path.of(System.getProperty("user.home"), ".tak-feeds", "custom-keys"));
@@ -92,6 +96,9 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void start() {
+        if (saver.loadInto()) {
+            LOG.info("tak-feeds: settings loaded from the saved file");
+        }
         gpsd = new GpsdFollower(settings, Clock.systemUTC());
         position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg));
         localSink = new LocalMapSink(receiver);
@@ -130,6 +137,8 @@ public class TakFeedsPlugin extends AAppPlugin {
             return t;
         });
         scheduler.scheduleWithFixedDelay(this::logStatus, 60, 60, TimeUnit.SECONDS);
+        // first save after TAKX has had time to hand its own copy back, then whenever something changed
+        scheduler.scheduleWithFixedDelay(saver::saveIfChanged, 10, 3, TimeUnit.SECONDS);
         LOG.info("tak-feeds started");
     }
 
@@ -204,6 +213,7 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void stop() {
+        saver.saveIfChanged();
         if (scheduler != null) {
             scheduler.shutdownNow();
             scheduler = null;
@@ -255,13 +265,16 @@ public class TakFeedsPlugin extends AAppPlugin {
     /** TAKX saves this with its own settings and hands it back through {@link #restore}. */
     @Override
     public String store() {
+        saver.saveIfChanged();
         return settings.toJson();
     }
 
     @Override
     public void restore(String saved) {
         settings.apply(Settings.fromJson(saved));
-        LOG.info("tak-feeds: settings restored");
+        // the plugin's own file is at least as recent as TAKX's copy, so it wins when there is one
+        boolean own = saver.loadInto();
+        LOG.info("tak-feeds: settings restored" + (own ? " (from the saved file)" : ""));
         loadRememberedKeys();
         FeedsPanel shown = panel;
         if (shown != null) {
