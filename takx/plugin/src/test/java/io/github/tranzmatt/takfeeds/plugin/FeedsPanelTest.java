@@ -72,6 +72,8 @@ class FeedsPanelTest {
     private FeedsPanel panel;
     private final List<String> changes = new CopyOnWriteArrayList<>();
     private final List<String> picks = new CopyOnWriteArrayList<>();
+    private final List<String> gpsdChanges = new CopyOnWriteArrayList<>();
+    private volatile String gpsdText = "";
 
     @BeforeEach
     void build() throws Exception {
@@ -83,7 +85,11 @@ class FeedsPanelTest {
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
         SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position,
-                new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"))));
+                new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"),
+                        () -> gpsdText, () -> gpsdChanges.add("gpsd"))));
+        // loading the settings at start-up tells the plugin once, so a restored gpsd choice gets followed
+        await(() -> gpsdChanges.size() == 1, "the start-up gpsd sync");
+        gpsdChanges.clear();
     }
 
     @AfterEach
@@ -124,6 +130,91 @@ class FeedsPanelTest {
         }
     }
 
+    @Test
+    void choosingGpsdSelectsItAndTellsThePlugin() throws Exception {
+        edt(() -> panel.gpsdMode.doClick());
+        await(() -> settings.mode() == PositionMode.GPSD, "gpsd mode");
+        await(() -> gpsdChanges.size() == 1, "the plugin being told");
+    }
+
+    @Test
+    void leavingGpsdTellsThePluginSoItCanStopFollowing() throws Exception {
+        edt(() -> panel.gpsdMode.doClick());
+        await(() -> gpsdChanges.size() == 1, "told about choosing gpsd");
+        edt(() -> panel.clientMode.doClick());
+        await(() -> gpsdChanges.size() == 2, "told about leaving gpsd");
+        edt(() -> panel.gpsdMode.doClick());
+        await(() -> gpsdChanges.size() == 3, "told about choosing it again");
+        edt(() -> panel.clearButton.doClick());
+        await(() -> gpsdChanges.size() == 4, "told when Clear returns to the client location");
+    }
+
+    @Test
+    void aValidHostAndPortAreApplied() throws Exception {
+        edt(() -> {
+            panel.gpsdHostField.setText("gps.example.net");
+            panel.gpsdPortField.setText("2948");
+            panel.gpsdPortField.postActionEvent();
+        });
+        await(() -> settings.gpsdPort() == 2948 && settings.gpsdHost().equals("gps.example.net"), "gpsd choice stored");
+        await(() -> !gpsdChanges.isEmpty(), "the plugin being told");
+    }
+
+    @Test
+    void anInvalidPortTurnsRedAndChangesNothing() throws Exception {
+        for (String bad : new String[] {"0", "abc", "70000", "", "12 3", "-5"}) {
+            edt(() -> {
+                panel.gpsdPortField.setText(bad);
+                panel.gpsdPortField.postActionEvent();
+            });
+            edt(() -> assertEquals(FeedsPanel.INVALID_COLOR, panel.gpsdPortField.getBackground(), "port '" + bad + "'"));
+            assertEquals(2947, settings.gpsdPort());
+        }
+        Thread.sleep(100);
+        assertEquals(List.of(), gpsdChanges);
+        edt(() -> {
+            panel.gpsdPortField.setText("2947");
+            panel.gpsdPortField.postActionEvent();
+        });
+        edt(() -> assertTrue(!FeedsPanel.INVALID_COLOR.equals(panel.gpsdPortField.getBackground()), "a good port clears the red"));
+    }
+
+    @Test
+    void anInvalidHostTurnsRedAndChangesNothing() throws Exception {
+        for (String bad : new String[] {"", "   ", "a b"}) {
+            edt(() -> {
+                panel.gpsdHostField.setText(bad);
+                panel.gpsdHostField.postActionEvent();
+            });
+            edt(() -> assertEquals(FeedsPanel.INVALID_COLOR, panel.gpsdHostField.getBackground(), "host '" + bad + "'"));
+            assertEquals("127.0.0.1", settings.gpsdHost());
+        }
+        assertEquals(List.of(), gpsdChanges);
+    }
+
+    @Test
+    void gpsdModeAndServerAreShownFromRestoredSettings() throws Exception {
+        settings.setGpsd("far.example", 3000);
+        settings.setMode(PositionMode.GPSD);
+        edt(() -> panel.loadFromSettings());
+        edt(() -> {
+            assertTrue(panel.gpsdMode.isSelected());
+            assertEquals("far.example", panel.gpsdHostField.getText());
+            assertEquals("3000", panel.gpsdPortField.getText());
+        });
+    }
+
+    @Test
+    void theGpsdStatusIsShownAndLongOnesAreShortenedWithTheFullTextAsATooltip() throws Exception {
+        gpsdText = "gpsd 127.0.0.1:2947: fix";
+        await(() -> panel.gpsdStatusLine.getText().equals("gpsd 127.0.0.1:2947: fix"), "the status text");
+        String longText = "gpsd 192.0.2.10:2947: unreachable: ConnectException: Connection refused by the remote host";
+        gpsdText = longText;
+        await(() -> panel.gpsdStatusLine.getText().endsWith("..."), "a shortened status");
+        assertTrue(panel.gpsdStatusLine.getText().length() <= 50, panel.gpsdStatusLine.getText());
+        assertEquals(longText, panel.gpsdStatusLine.getToolTipText());
+    }
+
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
     @Test
     void everyRowFitsANarrowDockedPanel() throws Exception {
@@ -161,7 +252,7 @@ class FeedsPanelTest {
         custom.setRadiusKm(40);
         custom.setEnabledFeeds(List.of("eonet"));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new FeedsPanel.Hooks(null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new FeedsPanel.Hooks(null, null, null, null, null)));
         assertFalse(p[0].showLocal.isSelected());
         assertTrue(p[0].sendServer.isSelected());
         assertTrue(p[0].pinnedMode.isSelected());
@@ -332,7 +423,7 @@ class FeedsPanelTest {
         List<String> before = new ArrayList<>();
         Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new FeedsPanel.Hooks(null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new FeedsPanel.Hooks(null, null, null, null, null)));
         edt(() -> p[0].startStop.doClick());
         await(controller::running, "started by the second panel");
         controller.stop();

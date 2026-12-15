@@ -108,7 +108,7 @@ public class TakFeedsPlugin extends AAppPlugin {
         picker = new MapPicker(globes);
         overlay = new PinOverlay(localSink);
         panel = new FeedsPanel(settings, built, resolver,
-                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay));
+                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, () -> "", () -> { }));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
                 .setIcon(ICON_URL)

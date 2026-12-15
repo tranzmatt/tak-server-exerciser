@@ -86,6 +86,27 @@ class GpsdFollowerTest {
     }
 
     @Test
+    void statusTextOnlyReportsItNeverStartsOrStopsAnything() throws Exception {
+        settings.setGpsd("127.0.0.1", first.getLocalPort());
+        settings.setMode(PositionMode.GPSD);
+        assertEquals("", follower.statusText(), "nothing has started yet, so there is nothing to report");
+        first.setSoTimeout(300);
+        try {
+            first.accept().close();
+            throw new AssertionError("statusText() started a client; it runs on the event thread and must not");
+        } catch (java.net.SocketTimeoutException expected) {
+            // good
+        }
+        follower.current(); // now it is started
+        first.setSoTimeout(5000);
+        try (Socket a = first.accept()) {
+            settings.setMode(PositionMode.CLIENT);
+            assertEquals("", follower.statusText(), "gpsd is no longer chosen, so there is nothing to show");
+            assertTrue(!peerClosed(a), "statusText() must not have stopped the client");
+        }
+    }
+
+    @Test
     void followsTheChosenGpsdAndReportsItsState() throws Exception {
         settings.setGpsd("127.0.0.1", first.getLocalPort());
         settings.setMode(PositionMode.GPSD);

@@ -20,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Supplier;
 import java.util.concurrent.Executors;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -48,9 +49,12 @@ final class FeedsPanel extends JPanel {
     /**
      * What the panel asks of the rest of the plugin. {@code pick} starts picking a spot on the map (null if there
      * is no map to pick on); {@code cancelPick} abandons it; {@code pinStateChanged} runs, off the event thread,
-     * after the pin, radius or position mode changes.
+     * after the pin, radius or position mode changes. {@code gpsdStatus} gives the one-line gpsd state to show (it
+     * must not block); {@code gpsdChanged} runs, off the event thread, after the position mode or the gpsd host or
+     * port changes, so gpsd can be started, restarted or stopped.
      */
-    record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged) {}
+    record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged, Supplier<String> gpsdStatus,
+            Runnable gpsdChanged) {}
 
     private static final class Row {
         final JCheckBox box;
@@ -84,6 +88,10 @@ final class FeedsPanel extends JPanel {
     final JCheckBox sendServer = new JCheckBox("Send to server");
     final JRadioButton clientMode = new JRadioButton("Client location");
     final JRadioButton pinnedMode = new JRadioButton("Pinned spot");
+    final JRadioButton gpsdMode = new JRadioButton("gpsd");
+    final JTextField gpsdHostField = new JTextField(10);
+    final JTextField gpsdPortField = new JTextField(4);
+    final JLabel gpsdStatusLine = new JLabel(" ");
     final JTextField latField = new JTextField(9);
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
@@ -114,11 +122,19 @@ final class FeedsPanel extends JPanel {
         JPanel where = titled("Position");
         ButtonGroup group = new ButtonGroup();
         group.add(clientMode);
+        group.add(gpsdMode);
         group.add(pinnedMode);
         JPanel modes = flow();
         modes.add(clientMode);
         modes.add(pinnedMode);
         where.add(modes);
+        JPanel gpsdRow = flow();
+        gpsdRow.add(gpsdMode);
+        gpsdRow.add(gpsdHostField);
+        gpsdRow.add(new JLabel(":"));
+        gpsdRow.add(gpsdPortField);
+        where.add(gpsdRow);
+        where.add(gpsdStatusLine);
         JPanel coords = flow();
         coords.add(new JLabel("Lat"));
         coords.add(latField);
@@ -175,6 +191,35 @@ final class FeedsPanel extends JPanel {
         sendServer.addActionListener(e -> outputToggled("server", sendServer.isSelected()));
         clientMode.addActionListener(e -> modeChosen(PositionMode.CLIENT));
         pinnedMode.addActionListener(e -> modeChosen(PositionMode.PINNED));
+        gpsdMode.addActionListener(e -> modeChosen(PositionMode.GPSD));
+        DocumentListener recolorGpsd = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                recolorGpsdFields();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                recolorGpsdFields();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                recolorGpsdFields();
+            }
+        };
+        gpsdHostField.getDocument().addDocumentListener(recolorGpsd);
+        gpsdPortField.getDocument().addDocumentListener(recolorGpsd);
+        gpsdHostField.addActionListener(e -> applyGpsd());
+        gpsdPortField.addActionListener(e -> applyGpsd());
+        FocusAdapter applyGpsdOnLeave = new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                applyGpsd();
+            }
+        };
+        gpsdHostField.addFocusListener(applyGpsdOnLeave);
+        gpsdPortField.addFocusListener(applyGpsdOnLeave);
         radius.addChangeListener(e -> radiusChanged());
         DocumentListener recolor = new DocumentListener() {
             @Override
@@ -234,18 +279,26 @@ final class FeedsPanel extends JPanel {
         try {
             showLocal.setSelected(settings.localOutput());
             sendServer.setSelected(settings.serverOutput());
-            (settings.mode() == PositionMode.PINNED ? pinnedMode : clientMode).setSelected(true);
+            (switch (settings.mode()) {
+                case PINNED -> pinnedMode;
+                case GPSD -> gpsdMode;
+                case CLIENT -> clientMode;
+            }).setSelected(true);
+            gpsdHostField.setText(settings.gpsdHost());
+            gpsdPortField.setText(String.valueOf(settings.gpsdPort()));
             latField.setText(settings.pinLat() == null ? "" : Fmt.fixed(settings.pinLat(), 6));
             lonField.setText(settings.pinLon() == null ? "" : Fmt.fixed(settings.pinLon(), 6));
             radius.setValue(settings.radiusKm());
             Set<String> enabled = settings.enabledFeeds();
             rows.forEach((name, row) -> row.box.setSelected(enabled.contains(name)));
             recolorFields();
+            recolorGpsdFields();
         } finally {
             loading = false;
         }
         refreshPosition();
         pinStateChanged();
+        gpsdChanged();
     }
 
     /** Updates the one-line description of where feeds are looking. */
@@ -266,8 +319,26 @@ final class FeedsPanel extends JPanel {
         }
     }
 
+    private void gpsdChanged() {
+        if (hooks.gpsdChanged() != null) {
+            off(hooks.gpsdChanged());
+        }
+    }
+
+    private void refreshGpsdStatus() {
+        String text = hooks.gpsdStatus() == null ? "" : hooks.gpsdStatus().get();
+        if (text == null || text.isBlank()) {
+            gpsdStatusLine.setText(" ");
+            gpsdStatusLine.setToolTipText(null);
+            return;
+        }
+        gpsdStatusLine.setText(text.length() > 50 ? text.substring(0, 47) + "..." : text);
+        gpsdStatusLine.setToolTipText(text);
+    }
+
     private void refreshLive() {
         refreshPosition();
+        refreshGpsdStatus();
         startStop.setText(controller.running() ? "Stop" : "Start");
     }
 
@@ -365,6 +436,7 @@ final class FeedsPanel extends JPanel {
         refreshPosition();
         off(controller::pollNow);
         pinStateChanged();
+        gpsdChanged();
     }
 
     private void radiusChanged() {
@@ -391,6 +463,46 @@ final class FeedsPanel extends JPanel {
         boolean both = emptyLat && emptyLon;
         latField.setBackground(both || latOk() ? normalFieldColor : INVALID_COLOR);
         lonField.setBackground(both || lonOk() ? normalFieldColor : INVALID_COLOR);
+    }
+
+    private static boolean validGpsdHost(String host) {
+        try {
+            new Settings().setGpsd(host, Settings.DEFAULT_GPSD_PORT);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** The typed port, or -1 if it is not a plain whole number from 1 to 65535. */
+    private static int parseGpsdPort(String text) {
+        String t = text.strip();
+        if (!t.matches("\\d{1,5}")) {
+            return -1;
+        }
+        int port = Integer.parseInt(t);
+        return port >= 1 && port <= 65535 ? port : -1;
+    }
+
+    private void recolorGpsdFields() {
+        gpsdHostField.setBackground(validGpsdHost(gpsdHostField.getText().strip()) ? normalFieldColor : INVALID_COLOR);
+        gpsdPortField.setBackground(parseGpsdPort(gpsdPortField.getText()) > 0 ? normalFieldColor : INVALID_COLOR);
+    }
+
+    /** Applies the typed gpsd host and port if both are valid; otherwise leaves them alone and shows which is wrong. */
+    private void applyGpsd() {
+        if (loading) {
+            return;
+        }
+        recolorGpsdFields();
+        String host = gpsdHostField.getText().strip();
+        int port = parseGpsdPort(gpsdPortField.getText());
+        if (!validGpsdHost(host) || port < 0 || (host.equals(settings.gpsdHost()) && port == settings.gpsdPort())) {
+            return;
+        }
+        settings.setGpsd(host, port);
+        refreshPosition();
+        gpsdChanged();
     }
 
     /** Applies typed coordinates if both are valid; otherwise leaves the pin alone and shows which field is wrong. */
@@ -429,6 +541,7 @@ final class FeedsPanel extends JPanel {
         refreshPosition();
         off(controller::pollNow);
         pinStateChanged();
+        gpsdChanged();
     }
 
     private void clearPin() {
@@ -446,6 +559,7 @@ final class FeedsPanel extends JPanel {
         refreshPosition();
         off(controller::pollNow);
         pinStateChanged();
+        gpsdChanged();
     }
 
     /** Stops the panel's timer and worker. Call on the event thread when the panel is taken down. */

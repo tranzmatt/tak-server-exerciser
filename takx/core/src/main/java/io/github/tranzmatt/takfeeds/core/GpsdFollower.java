@@ -46,10 +46,11 @@ public final class GpsdFollower implements PositionSource, AutoCloseable {
         return client == null ? Optional.empty() : client.current();
     }
 
-    /** One line for the panel, such as {@code gpsd 192.0.2.10:2947: fix}; empty when gpsd is not the chosen source. */
+    /** One line for the panel, such as {@code gpsd 192.0.2.10:2947: fix}; empty when gpsd is not the chosen source
+     * or has not been started yet; it never starts or stops anything. */
     public synchronized String statusText() {
-        sync();
-        if (client == null) {
+        // Only reports. It runs on the panel's event thread, so it must never start, stop or wait for a client.
+        if (client == null || settings.mode() != PositionMode.GPSD) {
             return "";
         }
         String prefix = "gpsd " + runningHost + ":" + runningPort + ": ";
