@@ -36,6 +36,10 @@ there is no toolbar button to find.)
   Both are on by default and independent. With no server connected, the map still works.
 - **Feeds** (tick the ones you want, then Start):
   - *adsb* and *eonet* need no key and start ticked.
+  - When a server answers HTTP 429 (too many requests, which the free adsb.lol does when it is busy) the row shows
+    `rate limited` and the feed waits before it asks again: as long as the server's `Retry-After` says (at most 10 minutes), or
+    else twice the feed's interval, doubling with every further 429 up to 5 minutes. A good answer, **Stop**/**Start** or
+    ticking the feed again starts over.
   - *traffic* needs a TomTom key, *firms* a FIRMS map key and *ais* an AISstream key. They start **unticked** (they use your own quota),
     and a box is greyed out with `needs TomTom key` / `needs FIRMS key` / `needs AISstream key` until that key is found from any source
     (typed, environment or keys file). The key is looked up at every poll, so typing it or fixing it takes effect

@@ -459,6 +459,64 @@ class FeedControllerTest {
     }
 
     @Test
+    void aRateLimitedFeedWaitsForTheServersRetryAfterThenRecovers() {
+        long[] at = new long[8];
+        FakeFeed f = new FakeFeed("f", Duration.ofMillis(40), (a, n) -> {
+            at[Math.min(n, 7)] = System.nanoTime();
+            if (n == 1) {
+                throw new RateLimitedException("GET https://x.example/v2 returned HTTP 429", Duration.ofMillis(600));
+            }
+            return List.of(ev("f-u"));
+        });
+        RecordingSink sink = new RecordingSink("local");
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMillis(40)), FAST_SEND);
+        c.addSink(sink);
+        c.start();
+        await(() -> c.status().get("f").state() == State.RATE_LIMITED, 3000, "rate limited state shown");
+        assertTrue(c.status().get("f").lastError().contains("429"), c.status().get("f").lastError());
+        await(() -> sink.hasUid("f-u"), 5000, "the feed recovers after the wait");
+        assertTrue((at[2] - at[1]) / 1_000_000 >= 550, "waited about the Retry-After, not the 40 ms interval: "
+                + (at[2] - at[1]) / 1_000_000 + " ms");
+        await(() -> c.status().get("f").state() == State.IDLE && c.status().get("f").lastError() == null, 3000,
+                "error cleared after a good poll");
+    }
+
+    @Test
+    void withoutARetryAfterTheWaitDoublesAndStartsOverAfterASuccess() {
+        long[] at = new long[12];
+        // 429, 429, 429, ok, 429, ok ...
+        FakeFeed f = new FakeFeed("f", Duration.ofMillis(30), (a, n) -> {
+            at[Math.min(n, 11)] = System.nanoTime();
+            if (n <= 3 || n == 5) {
+                throw new RateLimitedException("GET https://x.example/v2 returned HTTP 429", null);
+            }
+            return List.of(ev("f-u" + n));
+        });
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMillis(30)), FAST_SEND);
+        c.addSink(new RecordingSink("local"));
+        c.start();
+        await(() -> f.calls.get() >= 6, 8000, "six polls");
+        long g1 = (at[2] - at[1]) / 1_000_000;
+        long g2 = (at[3] - at[2]) / 1_000_000;
+        long g3 = (at[4] - at[3]) / 1_000_000;
+        long g5 = (at[6] - at[5]) / 1_000_000;
+        assertTrue(g1 >= 55 && g2 >= 115 && g3 >= 235, "waits double: " + g1 + ", " + g2 + ", " + g3 + " ms");
+        assertTrue(g5 >= 55 && g5 < 200, "after a success the wait starts over: " + g5 + " ms");
+    }
+
+    @Test
+    void aHugeRetryAfterIsCappedAtTenMinutes() {
+        FakeFeed f = new FakeFeed("f", Duration.ofMillis(40), (a, n) -> {
+            throw new RateLimitedException("GET https://x.example/v2 returned HTTP 429", Duration.ofHours(5));
+        });
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMillis(40)), FAST_SEND);
+        c.addSink(new RecordingSink("local"));
+        c.start();
+        await(() -> c.status().get("f").state() == State.RATE_LIMITED, 3000, "rate limited");
+        assertTrue(c.status().get("f").lastError().contains("600 s"), c.status().get("f").lastError());
+    }
+
+    @Test
     void aSecretInAFeedErrorNeverReachesTheStatus() {
         Secrets.register("feed-secret-123456");
         FakeFeed f = new FakeFeed("f", Duration.ofMillis(40), (a, n) -> {

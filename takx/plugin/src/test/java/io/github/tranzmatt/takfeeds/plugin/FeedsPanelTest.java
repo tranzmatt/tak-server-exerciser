@@ -39,6 +39,7 @@ class FeedsPanelTest {
     private static final class CountingFeed implements Feed {
         final String name;
         final AtomicInteger calls = new AtomicInteger();
+        volatile boolean tooManyRequests;
 
         CountingFeed(String name) {
             this.name = name;
@@ -60,8 +61,11 @@ class FeedsPanelTest {
         }
 
         @Override
-        public List<CotEvent> fetch(List<Area> areas) {
+        public List<CotEvent> fetch(List<Area> areas) throws java.io.IOException {
             calls.incrementAndGet();
+            if (tooManyRequests) {
+                throw new io.github.tranzmatt.takfeeds.core.RateLimitedException("GET https://x.example returned HTTP 429", null);
+            }
             return List.of();
         }
     }
@@ -714,6 +718,14 @@ class FeedsPanelTest {
         });
         applyTyped("AISSTREAM_API_KEY");
         await(() -> panel.feedBox("ais").isEnabled() && panel.noteText("ais").isBlank(), "switchable once the key is typed");
+    }
+
+    @Test
+    void aFeedTheServerIsRateLimitingShowsAsRateLimited() throws Exception {
+        adsb.tooManyRequests = true;
+        controller.start();
+        await(() -> panel.stateText("adsb").equals("rate limited"), "state shown: " + panel.stateText("adsb"));
+        await(() -> panel.noteText("adsb").contains("next try in"), "note shown: " + panel.noteText("adsb"));
     }
 
     @Test
