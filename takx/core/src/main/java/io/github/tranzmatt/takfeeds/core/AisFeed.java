@@ -218,9 +218,10 @@ public final class AisFeed implements StreamFeed {
                 parts.add(plain(length) + " m");
             }
         }
-        boolean merchant = stype != null && stype >= 60 && stype <= 89;
         try {
-            return Optional.of(CotEvent.builder("exerciser-ais-" + mmsi, merchant ? "a-n-S-C-M" : "a-n-S-X", lat, lon)
+            // a-n-S-X-M draws as a ship in ATAK and TAKX; a-n-S-X and a-n-S-C-M are plain blocks. The kind of ship
+            // (tug, cargo, pleasure craft ...) is in the remarks.
+            return Optional.of(CotEvent.builder("exerciser-ais-" + mmsi, "a-n-S-X-M", lat, lon)
                     .ce(30.0)
                     .how("m-g")
                     .callsign(name.isEmpty() ? String.valueOf(mmsi) : name)

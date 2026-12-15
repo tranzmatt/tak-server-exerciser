@@ -332,7 +332,7 @@ class AisFeedTest {
         assertEquals(1, ctx2.emitted.size());
         String xml = ctx2.emitted.get(0).toXml(NOW);
         assertTrue(xml.contains("callsign=\"KEPT NAME\""), xml);
-        assertTrue(xml.contains("type=\"a-n-S-C-M\""), xml);
+        assertTrue(xml.contains("type=\"a-n-S-X-M\""), xml);
     }
 
     @Test
@@ -380,6 +380,16 @@ class AisFeedTest {
         FakeConnector c = new FakeConnector();
         c.failure = new IOException("no route");
         assertEquals("no route", assertThrows(IOException.class, () -> feed(c).session(new TestCtx())).getMessage());
+    }
+
+    @Test
+    void everyShipIsSentAsTheTypeThatDrawsAsAShip() {
+        AisFeed f = feed(new FakeConnector());
+        f.handle(Json.parse("{\"MessageType\":\"ShipStaticData\",\"MetaData\":{\"MMSI\":11},\"Message\":{\"ShipStaticData\":{\"UserID\":11,\"Type\":70}}}"), 0);
+        for (String mmsi : List.of("11", "12")) { // a cargo ship, then one with no static data at all
+            String xml = f.handle(Json.parse(position(Long.parseLong(mmsi), 27.9, -82.4)), 100).orElseThrow().toXml(NOW);
+            assertTrue(xml.contains("type=\"a-n-S-X-M\""), xml);
+        }
     }
 
     @Test

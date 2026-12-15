@@ -50,8 +50,8 @@ there is no toolbar button to find.)
     per ship every 15 seconds, markers last 15 minutes. Name, type, destination and size arrive in separate
     messages and are merged in. The subscription follows you when the position moves more than a quarter of the
     radius. The row shows `streaming` while connected; if the connection drops it shows the (key-free) error and
-    reconnects after 2 s, then 4 s, doubling up to a minute. Merchant ships (AIS types 60-89) are sent as `a-n-S-C-M`,
-    all others as `a-n-S-X`. Applying, clearing or changing a key reconnects just this feed. The service has its own
+    reconnects after 2 s, then 4 s, doubling up to a minute. Every ship is sent as `a-n-S-X-M`, the type that draws
+    as a ship (other types drew as plain blocks); the kind (cargo, tug, pleasure craft ...) is in the remarks. Applying, clearing or changing a key reconnects just this feed. The service has its own
     limits; one connection is used at a time.
 - **Position**: where the data is fetched around. Pick one source:
   - *Client location*: follows this client's own location (whatever it uses: its GPS plugin, gpsd, a fixed point).
