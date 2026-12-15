@@ -124,6 +124,34 @@ class FeedsPanelTest {
         }
     }
 
+    /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
+    @Test
+    void everyRowFitsANarrowDockedPanel() throws Exception {
+        int[] widest = {0};
+        String[] offender = {""};
+        edt(() -> scanRows(panel, widest, offender));
+        assertTrue(widest[0] <= 300, "row too wide for a docked panel: " + widest[0] + "px: " + offender[0]);
+    }
+
+    private static void scanRows(java.awt.Container c, int[] widest, String[] offender) {
+        for (java.awt.Component k : c.getComponents()) {
+            if (k instanceof javax.swing.JPanel jp && jp.getLayout() instanceof java.awt.FlowLayout) {
+                int w = jp.getPreferredSize().width;
+                if (w > widest[0]) {
+                    widest[0] = w;
+                    StringBuilder b = new StringBuilder();
+                    for (java.awt.Component x : jp.getComponents()) {
+                        b.append(x.getClass().getSimpleName()).append(' ');
+                    }
+                    offender[0] = b.toString();
+                }
+            }
+            if (k instanceof java.awt.Container sub) {
+                scanRows(sub, widest, offender);
+            }
+        }
+    }
+
     @Test
     void startsFromTheSettings() throws Exception {
         Settings custom = new Settings();

@@ -128,9 +128,11 @@ final class FeedsPanel extends JPanel {
         JPanel buttons = flow();
         buttons.add(pickButton);
         buttons.add(clearButton);
-        buttons.add(new JLabel("Radius km"));
-        buttons.add(radius);
         where.add(buttons);
+        JPanel radiusRow = flow();
+        radiusRow.add(new JLabel("Radius km"));
+        radiusRow.add(radius);
+        where.add(radiusRow);
         where.add(positionLine);
         add(where);
 
