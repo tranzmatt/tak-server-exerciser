@@ -23,8 +23,9 @@ Slice 1 (this version) has two feeds that need no API key: **aircraft** (adsb.lo
                                              # poll the feeds from the command line and print the CoT, no TAKX
 ```
 
-Copy the jar into `<TAKX>/plugins/` and **restart TAKX**; plugins are only loaded at startup. A **tak-feeds**
-panel docks on the right.
+Copy the jar into `<TAKX>/plugins/` and **restart TAKX**; plugins are only loaded at startup. Then open the
+panel from the top menu bar: **Plugins → tak-feeds**. It docks on the right. (It does not open by itself, and
+there is no toolbar button to find.)
 
 ## Using the panel
 
@@ -69,6 +70,7 @@ Facts the adapter relies on, verified by loading the plugin in a real TAKX:
 
 - **Discovery needs `@jakarta.inject.Inject` on the constructor.** Without it TAKX logs
   `WELD-001334 Unsatisfied dependencies for type TakFeedsPlugin` and never starts the plugin.
+- **A plugin's panel is opened from the Plugins menu** (`Plugins → <name>`); `addComponent` alone does not show it.
 - **`@AppPlugin(autoStartMode = ...)` defaults to `none`**: TAKX installs the app but never calls `start()`.
   This plugin sets `AutoStartMode.start` so the panel appears on launch; feeds only run when you press Start.
 - **Constructor-injectable services** (all confirmed): `ICommonCommoManager`, `IUISpaceManager`,
