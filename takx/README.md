@@ -43,6 +43,8 @@ there is no toolbar button to find.)
     map** and clicking the globe (dragging still pans; Esc or **Cancel pick** abandons it). A pinned spot also shows
     as a marker and a radius ring on **your own map only**. **Clear** removes it and goes back to the client location.
   - If the chosen client or gpsd source has no fix, the pinned spot is used if there is one.
+  - Typed values (coordinates, gpsd host and port, keys file) take effect when you press that section's **Apply**
+    button (Enter in the field or leaving the field does the same). A field that is not valid turns red and nothing changes.
 - **Radius**: how far around the position to look, 1 to 2000 km (default 150).
 - **Feeds**: tick the ones you want; each shows its state, how many events it has sent, and its last error.
 - **API keys**: the section lists TomTom, FIRMS and AISstream and says where each key was found: `environment`,

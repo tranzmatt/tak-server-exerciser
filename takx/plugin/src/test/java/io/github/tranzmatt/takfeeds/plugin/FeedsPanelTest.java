@@ -313,6 +313,52 @@ class FeedsPanelTest {
         }
     }
 
+    @Test
+    void theApplyButtonsDoWhatEnterDoes() throws Exception {
+        edt(() -> {
+            panel.latField.setText("28.5");
+            panel.lonField.setText("-81.4");
+            panel.applyPinButton.doClick();
+        });
+        await(() -> settings.pinLat() != null && settings.pinLat() == 28.5 && settings.pinLon() == -81.4, "the pin applied");
+
+        edt(() -> {
+            panel.gpsdHostField.setText("gps.example.net");
+            panel.gpsdPortField.setText("2948");
+            panel.applyGpsdButton.doClick();
+        });
+        await(() -> settings.gpsdPort() == 2948 && settings.gpsdHost().equals("gps.example.net"), "the gpsd choice applied");
+        await(() -> !gpsdChanges.isEmpty(), "the plugin being told about gpsd");
+
+        edt(() -> {
+            panel.keysFileField.setText("/some/keys");
+            panel.applyKeysButton.doClick();
+        });
+        assertEquals("/some/keys", settings.keysFile());
+    }
+
+    @Test
+    void anApplyButtonWithABadEntryChangesNothingAndShowsWhichFieldIsWrong() throws Exception {
+        edt(() -> {
+            panel.latField.setText("95");
+            panel.lonField.setText("-81.4");
+            panel.applyPinButton.doClick();
+            panel.gpsdPortField.setText("70000");
+            panel.applyGpsdButton.doClick();
+            panel.keysFileField.setText("bad\u0007path");
+            panel.applyKeysButton.doClick();
+        });
+        edt(() -> {
+            assertEquals(FeedsPanel.INVALID_COLOR, panel.latField.getBackground());
+            assertEquals(FeedsPanel.INVALID_COLOR, panel.gpsdPortField.getBackground());
+            assertEquals(FeedsPanel.INVALID_COLOR, panel.keysFileField.getBackground());
+        });
+        assertEquals(null, settings.pinLat());
+        assertEquals(2947, settings.gpsdPort());
+        assertEquals(Settings.DEFAULT_KEYS_FILE, settings.keysFile());
+        assertEquals(List.of(), gpsdChanges);
+    }
+
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
     @Test
     void everyRowFitsANarrowDockedPanel() throws Exception {

@@ -101,6 +101,9 @@ final class FeedsPanel extends JPanel {
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
     final JButton clearButton = new JButton("Clear");
+    final JButton applyPinButton = new JButton("Apply");
+    final JButton applyGpsdButton = new JButton("Apply");
+    final JButton applyKeysButton = new JButton("Apply");
     final JSpinner radius = new JSpinner(new SpinnerNumberModel(Settings.DEFAULT_RADIUS_KM, Settings.MIN_RADIUS_KM,
             Settings.MAX_RADIUS_KM, 10.0));
     final JLabel positionLine = new JLabel(" ");
@@ -140,6 +143,9 @@ final class FeedsPanel extends JPanel {
         gpsdRow.add(new JLabel(":"));
         gpsdRow.add(gpsdPortField);
         where.add(gpsdRow);
+        JPanel gpsdApplyRow = flow();
+        gpsdApplyRow.add(applyGpsdButton);
+        where.add(gpsdApplyRow);
         where.add(gpsdStatusLine);
         JPanel coords = flow();
         coords.add(new JLabel("Lat"));
@@ -148,6 +154,7 @@ final class FeedsPanel extends JPanel {
         coords.add(lonField);
         where.add(coords);
         JPanel buttons = flow();
+        buttons.add(applyPinButton);
         buttons.add(pickButton);
         buttons.add(clearButton);
         where.add(buttons);
@@ -185,6 +192,7 @@ final class FeedsPanel extends JPanel {
         keysPanel.add(new JLabel("Read from the environment, then this file:"));
         JPanel fileRow = flow();
         fileRow.add(keysFileField);
+        fileRow.add(applyKeysButton);
         keysPanel.add(fileRow);
         for (String name : KeyNames.ALL) {
             JLabel label = new JLabel(" ");
@@ -194,6 +202,12 @@ final class FeedsPanel extends JPanel {
         }
         add(keysPanel);
         keysFileField.addActionListener(e -> applyKeysFile());
+        applyKeysButton.setToolTipText("Use this keys file");
+        applyKeysButton.addActionListener(e -> applyKeysFile());
+        applyGpsdButton.setToolTipText("Use this gpsd host and port");
+        applyGpsdButton.addActionListener(e -> applyGpsd());
+        applyPinButton.setToolTipText("Pin the latitude and longitude typed above");
+        applyPinButton.addActionListener(e -> applyPin());
         keysFileField.addFocusListener(new FocusAdapter() {
             @Override
             public void focusLost(FocusEvent e) {
