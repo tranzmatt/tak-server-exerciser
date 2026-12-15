@@ -11,13 +11,15 @@ import org.junit.jupiter.api.Test;
 class FeedsTest {
     @Test
     void namesListsTheImplementedFeeds() {
-        assertEquals(List.of("adsb", "eonet"), Feeds.names());
+        assertEquals(List.of("adsb", "eonet", "traffic", "firms"), Feeds.names());
     }
 
     @Test
     void defaultsMatchThePythonTool() {
         assertEquals(new FeedOptions(Duration.ofSeconds(15), 60, 500), FeedOptions.defaultsFor("adsb"));
         assertEquals(new FeedOptions(Duration.ofSeconds(900), 21600, 500), FeedOptions.defaultsFor("eonet"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(300), 900, 500), FeedOptions.defaultsFor("traffic"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(1800), 10800, 500), FeedOptions.defaultsFor("firms"));
         assertThrows(IllegalArgumentException.class, () -> FeedOptions.defaultsFor("nope"));
     }
 
@@ -30,5 +32,45 @@ class FeedsTest {
         assertEquals(Duration.ofSeconds(15), adsb.defaultInterval());
         assertEquals("eonet", Feeds.create("eonet", none, FeedOptions.defaultsFor("eonet")).name());
         assertThrows(IllegalArgumentException.class, () -> Feeds.create("nope", none, FeedOptions.defaultsFor("adsb")));
+    }
+
+    @Test
+    void createBuildsKeyedFeedsWithTheLookup() {
+        HttpSource none = (url, params) -> "{}";
+        for (String name : List.of("traffic", "firms")) {
+            Feed without = Feeds.create(name, none, FeedOptions.defaultsFor(name), key -> java.util.Optional.empty());
+            assertEquals(name, without.name());
+            assertEquals(true, without.blocker().isPresent(), name + " says what it is missing");
+            Feed with = Feeds.create(name, none, FeedOptions.defaultsFor(name), key -> java.util.Optional.of("test-key-123456"));
+            assertEquals(true, with.blocker().isEmpty(), name + " can run when its key is found");
+        }
+        assertInstanceOf(TrafficFeed.class, Feeds.create("traffic", none, FeedOptions.defaultsFor("traffic"), key -> java.util.Optional.empty()));
+        assertInstanceOf(FirmsFeed.class, Feeds.create("firms", none, FeedOptions.defaultsFor("firms"), key -> java.util.Optional.empty()));
+    }
+
+    @Test
+    void theThreeArgumentCreateFindsNoKeysSoKeyedFeedsAreBlocked() {
+        HttpSource none = (url, params) -> "{}";
+        assertEquals(true, Feeds.create("traffic", none, FeedOptions.defaultsFor("traffic")).blocker().isPresent());
+        assertEquals(true, Feeds.create("adsb", none, FeedOptions.defaultsFor("adsb")).blocker().isEmpty());
+    }
+
+    @Test
+    void requiredKeyMapsTrafficAndFiresAndNothingElse() {
+        assertEquals("TOMTOM_API_KEY", Feeds.requiredKey("traffic"));
+        assertEquals("FIRMS_MAP_KEY", Feeds.requiredKey("firms"));
+        assertEquals(null, Feeds.requiredKey("adsb"));
+        assertEquals(null, Feeds.requiredKey("eonet"));
+        assertThrows(IllegalArgumentException.class, () -> Feeds.requiredKey("nope"));
+    }
+
+    @Test
+    void everyRequiredKeyIsAKnownKeyName() {
+        for (String name : Feeds.names()) {
+            String key = Feeds.requiredKey(name);
+            if (key != null) {
+                assertEquals(true, KeyNames.ALL.contains(key), key);
+            }
+        }
     }
 }
