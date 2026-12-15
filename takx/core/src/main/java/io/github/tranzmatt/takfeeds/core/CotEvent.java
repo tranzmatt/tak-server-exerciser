@@ -32,6 +32,8 @@ public final class CotEvent {
     private final Integer color;
     private final String icon;
     private final Double ellipseMeters;
+    private final String deleteUid;
+    private final String deleteType;
 
     private CotEvent(Builder b) {
         this.uid = b.uid;
@@ -54,6 +56,8 @@ public final class CotEvent {
         this.color = b.color;
         this.icon = b.icon;
         this.ellipseMeters = b.ellipseMeters;
+        this.deleteUid = b.deleteUid;
+        this.deleteType = b.deleteType;
     }
 
     public static Builder builder(String uid, String type, double lat, double lon) {
@@ -106,7 +110,7 @@ public final class CotEvent {
         for (double[] p : shape) {
             d.append("<link point=\"").append(Fmt.fixed(p[1], 6)).append(',').append(Fmt.fixed(p[0], 6)).append("\" />");
         }
-        if (!shape.isEmpty()) {
+        if (!shape.isEmpty() || ellipseMeters != null) {
             d.append("<strokeColor value=\"").append(strokeColor != null ? strokeColor : -1).append("\" />");
             d.append("<strokeWeight value=\"").append(Fmt.fixed(strokeWeight, 1)).append("\" />");
             if (fillColor != null) {
@@ -117,6 +121,10 @@ public final class CotEvent {
         if (ellipseMeters != null) {
             String r = Fmt.fixed(ellipseMeters, 1);
             d.append("<shape><ellipse major=\"").append(r).append("\" minor=\"").append(r).append("\" angle=\"360\" /></shape>");
+        }
+        if (deleteUid != null) {
+            d.append("<link uid=\"").append(attr(deleteUid)).append("\" relation=\"p-p\" type=\"").append(attr(deleteType))
+                    .append("\" /><__forcedelete />");
         }
         if (remarks != null && !remarks.isEmpty()) {
             d.append("<remarks>").append(text(remarks)).append("</remarks>");
@@ -176,6 +184,8 @@ public final class CotEvent {
         private Integer color;
         private String icon;
         private Double ellipseMeters;
+        private String deleteUid;
+        private String deleteType;
 
         private Builder(String uid, String type, double lat, double lon) {
             this.uid = uid;
@@ -202,6 +212,13 @@ public final class CotEvent {
         public Builder icon(String v) { this.icon = v; return this; }
         /** Circle of this radius in metres (type u-d-c-c). */
         public Builder ellipseMeters(Double v) { this.ellipseMeters = v; return this; }
+
+        /** Makes this a delete order (type t-x-d-d) for the item with this uid and type. */
+        public Builder deleting(String targetUid, String targetType) {
+            this.deleteUid = targetUid;
+            this.deleteType = targetType;
+            return this;
+        }
 
         public CotEvent build() {
             if (!(lat >= -90.0 && lat <= 90.0) || !(lon >= -180.0 && lon <= 180.0)) {

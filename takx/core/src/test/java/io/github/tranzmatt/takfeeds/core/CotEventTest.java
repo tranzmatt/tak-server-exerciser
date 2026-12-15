@@ -76,4 +76,22 @@ class CotEventTest {
         assertTrue(ellipse > 0, xml);
         assertTrue(ellipse < xml.indexOf("<remarks>"), xml);
     }
+
+    @Test
+    void circlesCarryTheirStrokeAndFill() {
+        String xml = CotEvent.builder("c", "u-d-c-c", 1, 2).ellipseMeters(500.0).strokeColor(Geo.BLUE).fillColor(0x330000ff)
+                .strokeWeight(3).build().toXml(GoldenSupport.NOW);
+        assertTrue(xml.contains("<strokeColor value=\"" + Geo.BLUE + "\" />"), xml);
+        assertTrue(xml.contains("<strokeWeight value=\"3.0\" />"), xml);
+        assertTrue(xml.contains("<fillColor value=\"" + 0x330000ff + "\" />"), xml);
+    }
+
+    @Test
+    void deleteEventNamesTheTargetAndForcesTheDelete() {
+        String xml = CotEvent.builder("del-1", "t-x-d-d", 0, 0).how("h-g-i-g-o").deleting("exerciser-pin", "b-m-p-s-m")
+                .build().toXml(GoldenSupport.NOW);
+        assertTrue(xml.contains("type=\"t-x-d-d\""), xml);
+        assertTrue(xml.contains("<link uid=\"exerciser-pin\" relation=\"p-p\" type=\"b-m-p-s-m\" />"), xml);
+        assertTrue(xml.contains("<__forcedelete />"), xml);
+    }
 }

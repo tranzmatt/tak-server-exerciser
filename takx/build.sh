@@ -47,7 +47,7 @@ case "$cmd" in
     rm -rf "$BUILD/plugin-test"; mkdir -p "$BUILD/plugin-test"
     # shellcheck disable=SC2046
     javac --release 17 -Xlint:all -Werror -cp "$BUILD/core:$JUNIT" -d "$BUILD/plugin-test" \
-      plugin/src/main/java/io/github/tranzmatt/takfeeds/plugin/FeedsPanel.java $(sources plugin/src/test/java)
+      plugin/src/main/java/io/github/tranzmatt/takfeeds/plugin/{FeedsPanel,PinOverlay,ClickGesture}.java $(sources plugin/src/test/java)
     java -Djava.awt.headless=true -jar "$JUNIT" execute \
       --class-path "$BUILD/core:$BUILD/plugin-test" --scan-class-path "$BUILD/plugin-test" \
       --disable-banner --details=summary --fail-if-no-tests

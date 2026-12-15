@@ -70,7 +70,7 @@ class FeedsPanelTest {
     private FeedController controller;
     private PositionResolver position;
     private FeedsPanel panel;
-    private final List<String> cleared = new CopyOnWriteArrayList<>();
+    private final List<String> changes = new CopyOnWriteArrayList<>();
     private final List<String> picks = new CopyOnWriteArrayList<>();
 
     @BeforeEach
@@ -83,7 +83,7 @@ class FeedsPanelTest {
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
         SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position,
-                () -> picks.add("pick"), () -> cleared.add("clear")));
+                new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"))));
     }
 
     @AfterEach
@@ -133,7 +133,7 @@ class FeedsPanelTest {
         custom.setRadiusKm(40);
         custom.setEnabledFeeds(List.of("eonet"));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(custom, controller, position, null, () -> { }));
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new FeedsPanel.Hooks(null, null, null)));
         assertFalse(p[0].showLocal.isSelected());
         assertTrue(p[0].sendServer.isSelected());
         assertTrue(p[0].pinnedMode.isSelected());
@@ -232,13 +232,34 @@ class FeedsPanelTest {
         assertEquals(PositionMode.CLIENT, settings.mode());
         assertEquals("", panel.latField.getText());
         assertTrue(panel.clientMode.isSelected());
-        assertEquals(List.of("clear"), cleared);
+        await(() -> !changes.isEmpty(), "the plugin was told the pin changed");
     }
 
     @Test
-    void pickOnMapCallsTheCallback() throws Exception {
+    void pickOnMapCallsTheCallbackAndThenBecomesCancel() throws Exception {
         edt(() -> panel.pickButton.doClick());
         assertEquals(List.of("pick"), picks);
+        edt(() -> panel.setPicking(true));
+        assertEquals("Cancel pick", panel.pickButton.getText());
+        assertTrue(panel.positionLine.getText().startsWith("Click the map"), panel.positionLine.getText());
+        edt(() -> panel.pickButton.doClick());
+        assertEquals(List.of("pick", "cancel"), picks);
+        edt(() -> panel.setPicking(false));
+        assertEquals("Pick on map", panel.pickButton.getText());
+        assertTrue(panel.positionLine.getText().startsWith("Client location"), panel.positionLine.getText());
+    }
+
+    @Test
+    void thePluginHearsAboutEveryPinRadiusAndModeChange() throws Exception {
+        int n0 = changes.size();
+        edt(() -> panel.radius.setValue(80));
+        await(() -> changes.size() > n0, "radius change reported");
+        int n1 = changes.size();
+        edt(() -> panel.pinnedMode.doClick());
+        await(() -> changes.size() > n1, "mode change reported");
+        int n2 = changes.size();
+        panel.setPin(27, -82);
+        await(() -> changes.size() > n2, "pin change reported");
     }
 
     @Test
@@ -283,7 +304,7 @@ class FeedsPanelTest {
         List<String> before = new ArrayList<>();
         Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, null, () -> { }));
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new FeedsPanel.Hooks(null, null, null)));
         edt(() -> p[0].startStop.doClick());
         await(controller::running, "started by the second panel");
         controller.stop();

@@ -45,6 +45,13 @@ import javax.swing.event.DocumentListener;
 final class FeedsPanel extends JPanel {
     static final Color INVALID_COLOR = new Color(255, 200, 200);
 
+    /**
+     * What the panel asks of the rest of the plugin. {@code pick} starts picking a spot on the map (null if there
+     * is no map to pick on); {@code cancelPick} abandons it; {@code pinStateChanged} runs, off the event thread,
+     * after the pin, radius or position mode changes.
+     */
+    record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged) {}
+
     private static final class Row {
         final JCheckBox box;
         final JLabel state = new JLabel("-");
@@ -59,7 +66,8 @@ final class FeedsPanel extends JPanel {
     private final Settings settings;
     private final FeedController controller;
     private final PositionResolver position;
-    private final Runnable onClearPin;
+    private final Hooks hooks;
+    private String pickPrompt;
     private final ExecutorService actions = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "tak-feeds-ui");
         t.setDaemon(true);
@@ -84,13 +92,11 @@ final class FeedsPanel extends JPanel {
             Settings.MAX_RADIUS_KM, 10.0));
     final JLabel positionLine = new JLabel(" ");
 
-    /** @param onPickOnMap what Pick on map does, or null if map picking is not available (the button is then off) */
-    FeedsPanel(Settings settings, FeedController controller, PositionResolver position, Runnable onPickOnMap,
-            Runnable onClearPin) {
+    FeedsPanel(Settings settings, FeedController controller, PositionResolver position, Hooks hooks) {
         this.settings = settings;
         this.controller = controller;
         this.position = position;
-        this.onClearPin = onClearPin;
+        this.hooks = hooks;
         this.normalFieldColor = latField.getBackground();
 
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -151,10 +157,14 @@ final class FeedsPanel extends JPanel {
         }
         add(feedsPanel);
 
-        pickButton.setEnabled(onPickOnMap != null);
+        pickButton.setEnabled(hooks.pick() != null);
         pickButton.addActionListener(e -> {
-            if (onPickOnMap != null) {
-                onPickOnMap.run();
+            if (pickPrompt != null) {
+                if (hooks.cancelPick() != null) {
+                    hooks.cancelPick().run();
+                }
+            } else if (hooks.pick() != null) {
+                hooks.pick().run();
             }
         });
         clearButton.addActionListener(e -> clearPin());
@@ -233,11 +243,25 @@ final class FeedsPanel extends JPanel {
             loading = false;
         }
         refreshPosition();
+        pinStateChanged();
     }
 
     /** Updates the one-line description of where feeds are looking. */
     void refreshPosition() {
-        positionLine.setText(position.describe());
+        positionLine.setText(pickPrompt != null ? pickPrompt : position.describe());
+    }
+
+    /** Shows (or hides) the "click the map" prompt and turns the pick button into a cancel button. Event thread. */
+    void setPicking(boolean picking) {
+        pickPrompt = picking ? "Click the map to choose the spot (Esc cancels)" : null;
+        pickButton.setText(picking ? "Cancel pick" : "Pick on map");
+        refreshPosition();
+    }
+
+    private void pinStateChanged() {
+        if (hooks.pinStateChanged() != null) {
+            off(hooks.pinStateChanged());
+        }
     }
 
     private void refreshLive() {
@@ -338,6 +362,7 @@ final class FeedsPanel extends JPanel {
         settings.setMode(mode);
         refreshPosition();
         off(controller::pollNow);
+        pinStateChanged();
     }
 
     private void radiusChanged() {
@@ -347,6 +372,7 @@ final class FeedsPanel extends JPanel {
         settings.setRadiusKm(((Number) radius.getValue()).doubleValue());
         refreshPosition();
         off(controller::pollNow);
+        pinStateChanged();
     }
 
     private boolean latOk() {
@@ -378,6 +404,7 @@ final class FeedsPanel extends JPanel {
         settings.setPin(fix.lat(), fix.lon());
         refreshPosition();
         off(controller::pollNow);
+        pinStateChanged();
     }
 
     /** Pins a spot and switches to it; called by the map picker, from any thread. */
@@ -399,6 +426,7 @@ final class FeedsPanel extends JPanel {
         recolorFields();
         refreshPosition();
         off(controller::pollNow);
+        pinStateChanged();
     }
 
     private void clearPin() {
@@ -414,8 +442,8 @@ final class FeedsPanel extends JPanel {
         }
         recolorFields();
         refreshPosition();
-        onClearPin.run();
         off(controller::pollNow);
+        pinStateChanged();
     }
 
     /** Stops the panel's timer and worker. Call on the event thread when the panel is taken down. */

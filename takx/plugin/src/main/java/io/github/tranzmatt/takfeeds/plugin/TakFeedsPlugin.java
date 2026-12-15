@@ -15,6 +15,7 @@ import gov.takx.api.ui.ComponentPosition;
 import gov.takx.api.ui.IUISpaceManager;
 import gov.takx.platform.ui.ComponentDescriptorBuilder;
 import jakarta.inject.Inject;
+import io.github.tranzmatt.takfeeds.core.Area;
 import io.github.tranzmatt.takfeeds.core.ControllerOptions;
 import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
@@ -22,6 +23,7 @@ import io.github.tranzmatt.takfeeds.core.FeedOptions;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.HttpSource;
 import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
+import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
 import java.net.URL;
@@ -66,6 +68,8 @@ public class TakFeedsPlugin extends AAppPlugin {
     private PositionResolver position;
     private LocalMapSink localSink;
     private ServerSink serverSink;
+    private MapPicker picker;
+    private PinOverlay overlay;
     private ScheduledExecutorService scheduler;
 
     @Inject
@@ -101,7 +105,10 @@ public class TakFeedsPlugin extends AAppPlugin {
 
         FeedController built = controller;
         PositionResolver resolver = position;
-        panel = new FeedsPanel(settings, built, resolver, null, () -> { });
+        picker = new MapPicker(globes);
+        overlay = new PinOverlay(localSink);
+        panel = new FeedsPanel(settings, built, resolver,
+                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
                 .setIcon(ICON_URL)
@@ -115,6 +122,57 @@ public class TakFeedsPlugin extends AAppPlugin {
         });
         scheduler.scheduleWithFixedDelay(this::logStatus, 60, 60, TimeUnit.SECONDS);
         LOG.info("tak-feeds started");
+    }
+
+    /** Pick on map pressed (event thread): wait for one click on the globe, then pin that spot. */
+    private void pickOnMap() {
+        FeedsPanel shown = panel;
+        MapPicker mapPicker = picker;
+        if (shown == null || mapPicker == null) {
+            return;
+        }
+        boolean armed = mapPicker.arm(fix -> {
+            shown.setPicking(false);
+            shown.setPin(fix.lat(), fix.lon());
+        }, () -> javax.swing.SwingUtilities.invokeLater(() -> shown.setPicking(false))); // may run on the stop thread
+        if (armed) {
+            shown.setPicking(true);
+        } else {
+            LOG.warn("tak-feeds: there is no map to pick on yet");
+        }
+    }
+
+    private void cancelPick() {
+        MapPicker mapPicker = picker;
+        if (mapPicker != null) {
+            mapPicker.disarm();
+        }
+    }
+
+    /** Keeps the pin and radius circle on this client's own map in step with the settings (never sent anywhere). */
+    private void refreshOverlay() {
+        PinOverlay o = overlay;
+        if (o == null) {
+            return;
+        }
+        if (settings.mode() == PositionMode.PINNED && settings.pin().isPresent()) {
+            o.show(new Area("pinned", settings.pinLat(), settings.pinLon(), settings.radiusKm()));
+        } else {
+            o.clear();
+        }
+    }
+
+    private void takeDownMapHelpers() {
+        MapPicker mapPicker = picker;
+        picker = null;
+        if (mapPicker != null) {
+            mapPicker.disarm();
+        }
+        PinOverlay o = overlay;
+        overlay = null;
+        if (o != null) {
+            o.clear();
+        }
     }
 
     private void logStatus() {
@@ -136,6 +194,7 @@ public class TakFeedsPlugin extends AAppPlugin {
             controller.stop();
             controller = null;
         }
+        takeDownMapHelpers();
         if (panel != null) {
             panel.dispose();
             ui.removeComponent(panel);
@@ -162,6 +221,6 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void shutdown() {
-        // nothing beyond stop()
+        takeDownMapHelpers();
     }
 }
