@@ -107,8 +107,9 @@ Before sending anything, the program works out what can run:
 ### Connecting to your TAK Server
 
 The server needs a streaming input that accepts your client certificate (the usual 8089 TLS
-input). Create a client certificate for the exerciser (`makeCert.sh client NAME` on the server,
-or enroll through 8446). Plain TCP on 8087 works for lab servers (`protocol = "tcp"`).
+input). **[docs/certificates.md](docs/certificates.md) walks through creating a dedicated,
+non-admin `exerciser` certificate** (`makeCert.sh client exerciser`, then register it with
+`UserManager`), which also works for a fresh test server. Do not reuse the admin certificate. Plain TCP on 8087 works for lab servers (`protocol = "tcp"`).
 `tls_verify = "ca"` checks the server's certificate chain but not its hostname, which suits typical
 self-signed TAK deployments; use `"full"` if your certificate names match.
 

@@ -1,3 +1,4 @@
+# Creating the client certificate: see docs/certificates.md
 # Container configuration: copy to ./config/config.toml (mounted at /config).
 # Certificates go in ./config/certs/.  Secrets come from the environment or the keys file.
 
