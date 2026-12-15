@@ -21,6 +21,7 @@ public final class Settings {
     public static final double DEFAULT_SEND_RATE = 50.0;
     public static final String DEFAULT_GPSD_HOST = "127.0.0.1";
     public static final int DEFAULT_GPSD_PORT = 2947;
+    public static final String DEFAULT_KEYS_FILE = "~/.bashrc.keys";
 
     private boolean localOutput = true;
     private boolean serverOutput = true;
@@ -31,6 +32,7 @@ public final class Settings {
     private double sendRate = DEFAULT_SEND_RATE;
     private String gpsdHost = DEFAULT_GPSD_HOST;
     private int gpsdPort = DEFAULT_GPSD_PORT;
+    private String keysFile = DEFAULT_KEYS_FILE;
 
     public synchronized boolean localOutput() {
         return localOutput;
@@ -148,6 +150,29 @@ public final class Settings {
         return port >= 1 && port <= 65535;
     }
 
+    /** The file API keys are read from when they are not in the environment; {@code ~} means the home folder. */
+    public synchronized String keysFile() {
+        return keysFile;
+    }
+
+    /** Sets the keys file. Blank restores the default; control characters (such as a line break) are rejected. */
+    public synchronized void setKeysFile(String path) {
+        this.keysFile = cleanKeysFile(path);
+    }
+
+    private static String cleanKeysFile(String path) {
+        String p = path == null ? "" : path.strip();
+        if (p.isEmpty()) {
+            return DEFAULT_KEYS_FILE;
+        }
+        for (int i = 0; i < p.length(); i++) {
+            if (Character.isISOControl(p.charAt(i))) {
+                throw new IllegalArgumentException("the path has a control character in it");
+            }
+        }
+        return p.length() > 4096 ? DEFAULT_KEYS_FILE : p;
+    }
+
     public synchronized double sendRate() {
         return sendRate;
     }
@@ -174,6 +199,7 @@ public final class Settings {
             this.sendRate = copy.sendRate;
             this.gpsdHost = copy.gpsdHost;
             this.gpsdPort = copy.gpsdPort;
+            this.keysFile = copy.keysFile;
         }
     }
 
@@ -189,6 +215,7 @@ public final class Settings {
         m.put("sendRate", sendRate);
         m.put("gpsdHost", gpsdHost);
         m.put("gpsdPort", gpsdPort);
+        m.put("keysFile", keysFile);
         return Json.write(m);
     }
 
@@ -255,6 +282,13 @@ public final class Settings {
         Double port = Json.num(m.get("gpsdPort"));
         if (port != null && port == Math.rint(port) && validGpsdPort((int) Math.min(port, Integer.MAX_VALUE))) {
             s.gpsdPort = (int) Math.rint(port);
+        }
+        if (m.get("keysFile") instanceof String path) {
+            try {
+                s.keysFile = cleanKeysFile(path);
+            } catch (IllegalArgumentException ignored) {
+                // keep the default
+            }
         }
         return s;
     }

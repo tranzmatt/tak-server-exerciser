@@ -131,8 +131,11 @@ class SettingsTest {
     void toJsonIsPlainJsonWithNoSecrets() {
         Object parsed = Json.parse(new Settings().toJson());
         assertTrue(parsed instanceof Map);
-        String text = new Settings().toJson();
-        assertTrue(!text.toLowerCase().contains("key") && !text.toLowerCase().contains("password"), text);
+        String text = new Settings().toJson().toLowerCase();
+        // "keysFile" is a path setting; what must never appear is a key name, a key value or a credential word
+        for (String forbidden : java.util.List.of("password", "secret", "token", "api_key", "map_key", "tomtom", "firms", "aisstream")) {
+            assertTrue(!text.contains(forbidden), forbidden + " in " + text);
+        }
     }
 
     @Test
