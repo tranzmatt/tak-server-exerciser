@@ -32,4 +32,31 @@ class FixTest {
         assertEquals(new Fix(0.0, 12.5), Fix.fromReceiver(0.0, 12.5).orElseThrow(), "the equator alone is fine");
         assertEquals(new Fix(0.5, 0.0), Fix.fromReceiver(0.5, 0.0).orElseThrow(), "so is the prime meridian alone");
     }
+
+    @Test
+    void parseAcceptsValidText() {
+        assertEquals(new Fix(27.9506, -82.4572), Fix.parse("27.9506", "-82.4572").orElseThrow());
+        assertEquals(new Fix(-27.0, 82.0), Fix.parse("-27", "+82").orElseThrow());
+        assertEquals(new Fix(0.5, -0.25), Fix.parse(".5", "-.25").orElseThrow());
+    }
+
+    @Test
+    void parseTrimsWhitespace() {
+        assertEquals(new Fix(10, 20), Fix.parse("  10 ", "\t20\n").orElseThrow());
+    }
+
+    @Test
+    void parseRejectsRange() {
+        assertTrue(Fix.parse("91", "10").isEmpty());
+        assertTrue(Fix.parse("10", "-181").isEmpty());
+    }
+
+    @Test
+    void parseRejectsText() {
+        for (String bad : new String[] {"", " ", "abc", "27d", "NaN", "Infinity", "1e2", "0x10", "27,95", "27.9.5", "--5", "27 95"}) {
+            assertTrue(Fix.parse(bad, "10").isEmpty(), "lat '" + bad + "'");
+            assertTrue(Fix.parse("10", bad).isEmpty(), "lon '" + bad + "'");
+        }
+        assertTrue(Fix.parse(null, "10").isEmpty());
+    }
 }

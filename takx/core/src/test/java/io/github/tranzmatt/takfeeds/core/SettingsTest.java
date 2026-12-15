@@ -134,4 +134,21 @@ class SettingsTest {
         String text = new Settings().toJson();
         assertTrue(!text.toLowerCase().contains("key") && !text.toLowerCase().contains("password"), text);
     }
+
+    @Test
+    void applyCopiesEveryChoiceIntoTheLiveObject() {
+        Settings live = new Settings();
+        Settings loaded = new Settings();
+        loaded.setLocalOutput(false);
+        loaded.setServerOutput(false);
+        loaded.setMode(PositionMode.PINNED);
+        loaded.setPin(10, 20);
+        loaded.setRadiusKm(33);
+        loaded.setEnabledFeeds(List.of("eonet"));
+        loaded.setSendRate(7);
+        live.apply(loaded);
+        assertEquals(loaded.toJson(), live.toJson());
+        live.apply(new Settings());
+        assertDefaults(live);
+    }
 }

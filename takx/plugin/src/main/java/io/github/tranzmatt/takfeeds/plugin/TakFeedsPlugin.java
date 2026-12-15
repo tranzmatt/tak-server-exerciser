@@ -60,6 +60,7 @@ public class TakFeedsPlugin extends AAppPlugin {
     private final ILocationProviderManager location;
     private final IGlobeManager globes;
     private final ITakServerConnectionManager servers;
+    private final Settings settings = new Settings();
     private FeedsPanel panel;
     private FeedController controller;
     private PositionResolver position;
@@ -80,23 +81,13 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void start() {
-        panel = new FeedsPanel();
-        ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
-                .setTooltipText("tak-feeds: live public data")
-                .setIcon(ICON_URL)
-                .setComponentPosition(ComponentPosition.RIGHT)
-                .build(), panel);
-
-        Settings settings = new Settings();
         position = new PositionResolver(settings, new ClientLocationSource(location), msg -> LOG.info("tak-feeds: {}", msg));
         localSink = new LocalMapSink(receiver);
         serverSink = new ServerSink(commo, servers);
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
         List<Feed> feeds = new ArrayList<>();
         for (String name : Feeds.names()) {
-            if (settings.enabledFeeds().contains(name)) {
-                feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name)));
-            }
+            feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name)));
         }
         controller = new FeedController(feeds, position, Map.of(),
                 new ControllerOptions(settings.sendRate(), ControllerOptions.defaults().maxQueue()), Clock.systemUTC());
@@ -104,21 +95,24 @@ public class TakFeedsPlugin extends AAppPlugin {
         controller.addSink(serverSink);
         controller.setSinkEnabled("local", settings.localOutput());
         controller.setSinkEnabled("server", settings.serverOutput());
+        for (String name : Feeds.names()) {
+            controller.setFeedEnabled(name, settings.enabledFeeds().contains(name));
+        }
+
+        FeedController built = controller;
+        PositionResolver resolver = position;
+        panel = new FeedsPanel(settings, built, resolver, null, () -> { });
+        ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
+                .setTooltipText("tak-feeds: live public data")
+                .setIcon(ICON_URL)
+                .setComponentPosition(ComponentPosition.RIGHT)
+                .build(), panel);
 
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "tak-feeds-plugin");
             t.setDaemon(true);
             return t;
         });
-        FeedController toStart = controller;
-        // give TAKX a moment to finish starting (location provider, server connection) before polling
-        scheduler.schedule(() -> {
-            try {
-                toStart.start();
-            } catch (RuntimeException e) {
-                LOG.error("tak-feeds: could not start feeds", e);
-            }
-        }, 2, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(this::logStatus, 60, 60, TimeUnit.SECONDS);
         LOG.info("tak-feeds started");
     }
@@ -143,10 +137,27 @@ public class TakFeedsPlugin extends AAppPlugin {
             controller = null;
         }
         if (panel != null) {
+            panel.dispose();
             ui.removeComponent(panel);
             panel = null;
         }
         LOG.info("tak-feeds stopped");
+    }
+
+    /** TAKX saves this with its own settings and hands it back through {@link #restore}. */
+    @Override
+    public String store() {
+        return settings.toJson();
+    }
+
+    @Override
+    public void restore(String saved) {
+        settings.apply(Settings.fromJson(saved));
+        LOG.info("tak-feeds: settings restored");
+        FeedsPanel shown = panel;
+        if (shown != null) {
+            javax.swing.SwingUtilities.invokeLater(shown::loadFromSettings);
+        }
     }
 
     @Override

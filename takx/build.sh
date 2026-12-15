@@ -43,6 +43,14 @@ case "$cmd" in
     java -Dfixtures.dir="$FIXTURES" -jar "$JUNIT" execute \
       --class-path "$BUILD/core:$BUILD/core-test" --scan-class-path "$BUILD/core-test" \
       --disable-banner --details=summary --fail-if-no-tests
+    # The panel uses only the core and Swing, so it is tested here without TAKX (headless).
+    rm -rf "$BUILD/plugin-test"; mkdir -p "$BUILD/plugin-test"
+    # shellcheck disable=SC2046
+    javac --release 17 -Xlint:all -Werror -cp "$BUILD/core:$JUNIT" -d "$BUILD/plugin-test" \
+      plugin/src/main/java/io/github/tranzmatt/takfeeds/plugin/FeedsPanel.java $(sources plugin/src/test/java)
+    java -Djava.awt.headless=true -jar "$JUNIT" execute \
+      --class-path "$BUILD/core:$BUILD/plugin-test" --scan-class-path "$BUILD/plugin-test" \
+      --disable-banner --details=summary --fail-if-no-tests
     ;;
   run-dev)
     compile_core

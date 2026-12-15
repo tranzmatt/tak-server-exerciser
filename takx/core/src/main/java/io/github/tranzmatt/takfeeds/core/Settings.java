@@ -117,6 +117,21 @@ public final class Settings {
         this.sendRate = perSecond;
     }
 
+    /** Replaces every choice here with the ones in {@code other}. */
+    public void apply(Settings other) {
+        String json = other.toJson(); // a consistent snapshot of the other, taken without holding both locks
+        Settings copy = fromJson(json);
+        synchronized (this) {
+            this.localOutput = copy.localOutput;
+            this.serverOutput = copy.serverOutput;
+            this.mode = copy.mode;
+            this.pin = copy.pin;
+            this.radiusKm = copy.radiusKm;
+            this.enabledFeeds = copy.enabledFeeds;
+            this.sendRate = copy.sendRate;
+        }
+    }
+
     public synchronized String toJson() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("localOutput", localOutput);
