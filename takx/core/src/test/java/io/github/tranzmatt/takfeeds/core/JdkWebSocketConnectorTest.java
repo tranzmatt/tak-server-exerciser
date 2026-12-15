@@ -158,6 +158,34 @@ class JdkWebSocketConnectorTest {
     }
 
     @Test
+    void aBinaryMessageIsReadAsUtf8Text() throws Exception {
+        String url = serve(true, p -> {
+            p.frame(0x82, "{\"MessageType\":\"PositionReport\"}".getBytes(StandardCharsets.UTF_8)); // binary, final
+            p.text("then text");
+            Thread.sleep(2000);
+        });
+        try (WebSocketLink link = new JdkWebSocketConnector().open(url, CONNECT)) {
+            assertEquals("{\"MessageType\":\"PositionReport\"}", link.receive(Duration.ofSeconds(5)));
+            assertEquals("then text", link.receive(Duration.ofSeconds(5)));
+        }
+    }
+
+    @Test
+    void aBinaryMessageInFragmentsIsJoinedEvenWhenACharacterIsSplit() throws Exception {
+        byte[] all = "caf\u00e9 \u2693 ship".getBytes(StandardCharsets.UTF_8); // e-acute is 2 bytes, the anchor 3
+        int cut = 4; // inside the two-byte e-acute
+        String url = serve(true, p -> {
+            p.frame(0x02, java.util.Arrays.copyOfRange(all, 0, cut)); // binary, not final
+            p.frame(0x00, java.util.Arrays.copyOfRange(all, cut, 8)); // continuation, splits the anchor too
+            p.frame(0x80, java.util.Arrays.copyOfRange(all, 8, all.length));
+            Thread.sleep(2000);
+        });
+        try (WebSocketLink link = new JdkWebSocketConnector().open(url, CONNECT)) {
+            assertEquals("caf\u00e9 \u2693 ship", link.receive(Duration.ofSeconds(5)));
+        }
+    }
+
+    @Test
     void aLongMessageArrivesWhole() throws Exception {
         String big = "x".repeat(70_000);
         String url = serve(true, p -> {

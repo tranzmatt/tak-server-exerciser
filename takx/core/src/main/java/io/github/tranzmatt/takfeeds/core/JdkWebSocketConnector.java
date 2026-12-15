@@ -4,14 +4,20 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.io.ByteArrayOutputStream;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** WebSocket links over the JDK's own client; no dependency. Every failure is an {@link IOException}. */
+/**
+ * WebSocket links over the JDK's own client; no dependency. Text and binary messages both come back as text (binary
+ * is read as UTF-8). Every failure is an {@link IOException}.
+ */
 public final class JdkWebSocketConnector implements WebSocketConnector {
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final long SEND_LIMIT_SECONDS = 10;
@@ -46,6 +52,7 @@ public final class JdkWebSocketConnector implements WebSocketConnector {
     private static final class Link implements WebSocketLink {
         private final LinkedBlockingQueue<Object> inbox = new LinkedBlockingQueue<>();
         private final StringBuilder partial = new StringBuilder(); // only the JDK's listener thread touches this
+        private final ByteArrayOutputStream partialBytes = new ByteArrayOutputStream(); // so does this
         private volatile WebSocket ws;
         private volatile boolean closed;
         private volatile Throwable failure;
@@ -62,6 +69,20 @@ public final class JdkWebSocketConnector implements WebSocketConnector {
                 if (last) {
                     inbox.add(partial.toString());
                     partial.setLength(0);
+                }
+                socket.request(1);
+                return null;
+            }
+
+            /** aisstream sends its JSON as binary messages; bytes are joined first so a split character survives. */
+            @Override
+            public CompletionStage<?> onBinary(WebSocket socket, ByteBuffer data, boolean last) {
+                byte[] chunk = new byte[data.remaining()];
+                data.get(chunk);
+                partialBytes.writeBytes(chunk);
+                if (last) {
+                    inbox.add(new String(partialBytes.toByteArray(), StandardCharsets.UTF_8));
+                    partialBytes.reset();
                 }
                 socket.request(1);
                 return null;
