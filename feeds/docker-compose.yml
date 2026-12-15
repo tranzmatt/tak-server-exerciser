@@ -1,0 +1,31 @@
+# Usage:
+#   mkdir -p config/certs && cp docker/config.example.toml config/config.toml   # then edit it
+#   cp <client>.p12 <ca>.pem config/certs/
+#   export PUID=$(id -u) PGID=$(id -g)               # so the container can read your 0600 certificates
+#   export TAK_P12_PASSWORD=...                       # and/or point KEYS_FILE at a keys file
+#   docker compose run --rm tak-feeds doctor -c /config/config.toml --probe
+#   docker compose up -d        /   docker compose down
+services:
+  tak-feeds:
+    build: .
+    image: tak-feeds:latest
+    container_name: tak-feeds
+    restart: unless-stopped
+    init: true                          # reaps children and forwards signals
+    user: "${PUID:-1000}:${PGID:-1000}" # run as the owner of ./config so 0600 certificates are readable
+    environment:                        # passed through from your shell when set
+      - TAK_P12_PASSWORD
+      - TOMTOM_API_KEY
+      - FIRMS_MAP_KEY
+      - AISSTREAM_API_KEY
+    volumes:
+      - ./config:/config:ro             # config.toml and certs/
+      - ${KEYS_FILE:-/dev/null}:/run/keys/keys:ro   # optional NAME=value keys file (parsed, never executed)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"         # reach gpsd running on the Docker host
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

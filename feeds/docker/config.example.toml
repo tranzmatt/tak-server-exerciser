@@ -1,0 +1,35 @@
+# Container configuration: copy to ./config/config.toml (mounted at /config).
+# Certificates go in ./config/certs/.  Secrets come from the environment or the keys file.
+
+[server]
+host = "tak.example.org"            # your TAK Server
+port = 8089
+protocol = "tls"
+p12_file = "certs/client.p12"       # relative to /config
+p12_password_env = "TAK_P12_PASSWORD"
+ca_file = "certs/root-ca.pem"
+tls_verify = "ca"
+
+[keys]
+file = "/run/keys/keys"             # set KEYS_FILE=~/.bashrc.keys when running compose (optional)
+
+[identity]
+callsign = "EXERCISER"
+uid = "tak-exerciser-1"
+
+# Follow a GPS.  Pick the line that matches where gpsd runs:
+#   another machine (e.g. the TAK Server)  -> its address
+#   the Docker host, listening on the network (gpsd -G)  -> host.docker.internal
+#   the Docker host, localhost only        -> use docker-compose.hostnet.yml and 127.0.0.1
+[gpsd]
+enabled = true
+host = "host.docker.internal"
+port = 2947
+radius_km = 150
+
+# Or a fixed area instead of / as well as gpsd:
+# [[area]]
+# name = "Tampa"
+# lat = 27.9506
+# lon = -82.4572
+# radius_km = 100
