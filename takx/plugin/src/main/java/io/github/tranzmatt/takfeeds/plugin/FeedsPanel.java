@@ -584,6 +584,7 @@ final class FeedsPanel extends JPanel {
                 case WAITING_FOR_POSITION -> "waiting for position";
                 case ERROR -> "error";
                 case DISABLED -> "off";
+                case NEEDS_KEY -> "needs key";
             });
             row.sent.setText(String.valueOf(s.eventsSent()));
             String err = s.lastError();

@@ -227,4 +227,14 @@ class KeyResolverTest {
         assertEquals(true, mine.rememberKeys());
         assertEquals(false, Settings.fromJson("{\"customKeysOnly\":\"yes\",\"rememberKeys\":1}").customKeysOnly());
     }
+
+    @Test
+    void theResolverIsAKeyLookup() {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        keys.setCustom("FIRMS_MAP_KEY", CUSTOM_VALUE);
+        KeyLookup lookup = keys;
+        assertEquals(Optional.of(ENV_VALUE), lookup.get("TOMTOM_API_KEY"));
+        assertEquals(Optional.of(CUSTOM_VALUE), lookup.get("FIRMS_MAP_KEY"));
+        assertEquals(Optional.empty(), lookup.get("AISSTREAM_API_KEY"));
+    }
 }

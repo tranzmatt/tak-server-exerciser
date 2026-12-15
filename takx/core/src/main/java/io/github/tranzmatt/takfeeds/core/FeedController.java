@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.RejectedExecutionException;
@@ -288,6 +289,16 @@ public final class FeedController {
 
     private void pollOnce(FeedState fs, long ep) {
         String name = fs.feed.name();
+        Optional<String> blocked = fs.feed.blocker();
+        if (blocked.isPresent()) {
+            fs.discards = 0;
+            String why = blocked.get();
+            update(name, s -> new FeedStatus(FeedStatus.State.NEEDS_KEY, s.eventsSent(), why, s.lastPoll()));
+            if (fs.interval.toNanos() > RECHECK_NANOS) {
+                recheckSoon(fs, ep);
+            }
+            return;
+        }
         long gen = generation.get();
         List<Area> polled = currentAreas(name);
         if (polled == null) {
@@ -475,7 +486,7 @@ public final class FeedController {
 
     /** Idle and polling alternate on every poll; only the other states (and errors) are worth a log line. */
     private static boolean isRoutine(FeedStatus.State state) {
-        return state == FeedStatus.State.IDLE || state == FeedStatus.State.POLLING;
+        return state == FeedStatus.State.IDLE || state == FeedStatus.State.POLLING || state == FeedStatus.State.NEEDS_KEY;
     }
 
     private void notifyListeners() {
