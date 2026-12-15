@@ -95,6 +95,35 @@ Facts the adapter relies on, verified by loading the plugin in a real TAKX:
 - **Build**: compile with `-proc:none` (some jars on the TAKX classpath register annotation processors that
   break `javac`); `build.sh` does this. `minimumSupportedVersion = SupportedPlatformVersion.V3_4` loads cleanly.
 
+## Acceptance (slice 1, TAKX-CIV 5.8.0, tested 2026-12-14)
+
+Run against a TAK Server with TAKX as the sender and a Windows TAK client as the reader. Checked by eye on both
+clients and against the `takx.log` counters.
+
+| Check | Result |
+|---|---|
+| Panel opens from Plugins > tak-feeds; Start shows aircraft and natural events on the TAKX map | pass |
+| The Windows client shows the same markers (same UIDs) | pass |
+| **Send to server** off: Windows stops updating, TAKX continues; back on: planes correctly placed again | pass (log: local kept rising, server paused) |
+| **Show on my map** off: TAKX map stops updating, server continues; back on: it catches up | pass (log: server rose faster than local) |
+| **Pick on map**: pin and ring appear; feeds follow the new spot (e.g. Orlando) | pass (log: position changed to the picked spot) |
+| Pin and ring are on TAKX only, never on Windows (Windows gets only the aircraft) | pass |
+| **Clear** removes the pin and ring | pass |
+| Drag still pans while picking; **Cancel pick** abandons it | pass |
+| **Stop**: no new events, markers already shown stay | pass (log: counters frozen) |
+| Radius and pinned spot are restored after a normal close and reopen | pass |
+| No stack traces in `takx.log` from this plugin | pass |
+
+Found and fixed during acceptance: the radius box was clipped off the narrow docked panel; it now has its own row.
+
+**Not checked:** markers disappearing after their stale time (60 s for aircraft) was not watched. TAKX 5.9.0 / Java 25
+has not been tried.
+
+**Compared with the Python tool:** one aircraft event read back from the server has the same uid format
+(`exerciser-adsb-<icao>`), type (`a-n-A-C-F`), `how` (`m-g`), 60 s stale, callsign, track and remarks layout as
+the Python output. The server adds a `_flow-tags_` element and re-serialises the XML (no space before `/>`); that is
+the server, not the plugin. Byte-for-byte equality of what the plugin itself emits is covered by the golden tests.
+
 ## Known limits (slice 1)
 
 - Only aircraft and natural events. No gpsd selection of its own (it follows the client's location), no API-key
