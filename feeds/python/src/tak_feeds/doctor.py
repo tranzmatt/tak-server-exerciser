@@ -70,18 +70,29 @@ def run_doctor(cfg: Config, probe: bool = False, probe_seconds: float = 15.0) ->
     problems += status.startswith(("UNREACH", "FAIL", "TLS up"))
 
     areas = list(cfg.areas)
+    loc = cfg.location
+    have_fixed = loc.lat is not None
+    from .feeds import Area
+    got_fix = False
     if cfg.gpsd.enabled:
         gps = GpsdClient(cfg.gpsd.host, cfg.gpsd.port, cfg.gpsd.max_age)
         gps.start()
         if gps.wait_for_fix(8):
-            from .feeds import Area
             fix = gps.fix
             areas.append(Area("gpsd", fix.lat, fix.lon, cfg.gpsd.radius_km))
             print(f"gpsd      : {cfg.gpsd.host}:{cfg.gpsd.port}  fix {fix.lat:.5f}, {fix.lon:.5f}")
+            got_fix = True
+        elif have_fixed:
+            print(f"gpsd      : {cfg.gpsd.host}:{cfg.gpsd.port}  no fix (not reachable, or no satellites): using the fixed location")
         else:
-            print(f"gpsd      : {cfg.gpsd.host}:{cfg.gpsd.port}  NO FIX (not reachable, or no satellites)")
+            print(f"gpsd      : {cfg.gpsd.host}:{cfg.gpsd.port}  NO FIX (not reachable, or no satellites) and no fixed [location] set")
             problems += 1
         gps.stop()
+    if have_fixed:
+        print(f"Location  : {loc.lat:.5f}, {loc.lon:.5f}  ({loc.radius_km:.0f} km)  "
+              + ("standby, GPS is in use" if got_fix else "in use"))
+        if not got_fix:
+            areas.append(Area(loc.name, loc.lat, loc.lon, loc.radius_km))
     print(f"Areas     : {', '.join(f'{a.name} ({a.radius_km:.0f} km)' for a in areas) or 'none'}")
 
     print("\nFeeds:")

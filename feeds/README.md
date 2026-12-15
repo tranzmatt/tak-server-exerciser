@@ -72,6 +72,31 @@ Set `[gpsd]` in the config to wherever gpsd runs:
 gpsd has no authentication, so keep it on a trusted network. A USB GPS plugged into the Docker
 host should be served by gpsd on the host; this image does not run gpsd itself.
 
+## No GPS? Set a fixed location
+
+gpsd is optional, and often unavailable (indoors, a lab, a VM). Give `tak-feeds` a fixed position
+and it uses it whenever there is no GPS fix. It also works with no gpsd at all.
+
+```toml
+[location]
+lat = 27.9506
+lon = -82.4572
+radius_km = 60
+```
+
+or without editing any file:
+
+```bash
+tak-feeds run -c config.toml --lat 27.9506 --lon -82.4572 --radius-km 60
+TAK_LAT=27.9506 TAK_LON=-82.4572 docker compose up -d        # Docker
+```
+
+If `[gpsd]` is on as well, the live GPS wins while it has a fix, the fixed location takes over when the
+fix is lost (the log says `position source: fixed location`), and the GPS takes over again when it
+returns. Precedence: command line, then `TAK_LAT`/`TAK_LON`/`TAK_RADIUS_KM`, then `[location]`. The
+presence marker for the exerciser itself sits at the same position. `[[area]]` blocks still work
+for covering several fixed places at once.
+
 ## Smart startup: keys and `doctor`
 
 Before sending anything, the program works out what can run:

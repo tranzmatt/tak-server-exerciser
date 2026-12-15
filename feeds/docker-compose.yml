@@ -15,6 +15,9 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}" # run as the owner of ./config so 0600 certificates are readable
     environment:                        # passed through from your shell when set
       - TAK_P12_PASSWORD
+      - TAK_LAT                         # fixed position when there is no GPS (optional)
+      - TAK_LON
+      - TAK_RADIUS_KM
       - TOMTOM_API_KEY
       - FIRMS_MAP_KEY
       - AISSTREAM_API_KEY

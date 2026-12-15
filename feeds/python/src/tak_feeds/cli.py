@@ -29,11 +29,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--duration", type=float, help="stop after this many seconds")
     run.add_argument("--strict", action="store_true", help="fail if any enabled feed lacks its API key (default: skip it)")
     run.add_argument("--keys-file", help="file of NAME=value API keys (overrides [keys] file in the config)")
+    _add_location_args(run)
     run.add_argument("--feeds", help="comma-separated feeds to run (overrides config enabled flags)")
 
     doc = sub.add_parser("doctor", help="check keys, server, gpsd and feeds without sending anything")
     doc.add_argument("-c", "--config", default="config.toml")
     doc.add_argument("--keys-file")
+    _add_location_args(doc)
     doc.add_argument("--probe", action="store_true", help="also poll each ready feed once (AIS listens briefly)")
     doc.add_argument("--probe-seconds", type=float, default=15.0, help="how long to listen to streaming feeds")
 
@@ -41,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     chk = sub.add_parser("check-config", help="validate a config file")
     chk.add_argument("-c", "--config", default="config.toml")
+    _add_location_args(chk)
     return p
 
 
@@ -52,16 +55,26 @@ def cmd_feeds() -> int:
     return 0
 
 
+def _add_location_args(p) -> None:
+    p.add_argument("--lat", type=float, help="fixed latitude, used when there is no GPS fix (also TAK_LAT)")
+    p.add_argument("--lon", type=float, help="fixed longitude (also TAK_LON)")
+    p.add_argument("--radius-km", type=float, help="radius around the fixed position (also TAK_RADIUS_KM)")
+
+
+def _location(args) -> dict:
+    return {"lat": args.lat, "lon": args.lon, "radius_km": args.radius_km}
+
+
 def cmd_doctor(args) -> int:
     from .doctor import run_doctor
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, _location(args))
     if args.keys_file:
         cfg.keys.file = args.keys_file
     return run_doctor(cfg, args.probe, args.probe_seconds)
 
 
 def cmd_run(args) -> int:
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, _location(args))
     if args.keys_file:
         cfg.keys.file = args.keys_file
     if args.feeds:
@@ -73,11 +86,12 @@ def cmd_run(args) -> int:
         gps = GpsdClient(cfg.gpsd.host, cfg.gpsd.port, cfg.gpsd.max_age)
         gps.start()
         if args.once and not gps.wait_for_fix(15):
-            logging.getLogger(__name__).warning("no gpsd fix within 15 s; using configured areas only")
+            fallback = "the fixed location" if cfg.location.lat is not None else "the configured areas only"
+            logging.getLogger(__name__).warning("no gpsd fix within 15 s; using %s", fallback)
     ex = Exerciser(cfg, sink, Http(), once=args.once, gps=gps, strict=args.strict)
     logging.getLogger(__name__).info(
         "starting: feeds=%s areas=%s target=%s",
-        [f.name for f in ex.feeds], [a.name for a in cfg.areas],
+        [f.name for f in ex.feeds], [a.name for a in cfg.areas] + ([cfg.location.name] if cfg.location.lat is not None else []),
         "stdout" if args.dry_run else f"{cfg.server.host}:{cfg.server.port}",
     )
     signal.signal(signal.SIGTERM, lambda *_: ex.stop_event.set())  # `docker stop`: close the connection cleanly
@@ -102,8 +116,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "doctor":
             return cmd_doctor(args)
         if args.cmd == "check-config":
-            cfg = load_config(args.config)
-            print(f"OK: {len(cfg.areas)} area(s), feeds: {', '.join(cfg.feeds) or 'all defaults'}")
+            cfg = load_config(args.config, _location(args))
+            where = [f"{len(cfg.areas)} area(s)"]
+            if cfg.location.lat is not None:
+                where.append(f"fixed location {cfg.location.lat:g}, {cfg.location.lon:g} ({cfg.location.radius_km:g} km)")
+            if cfg.gpsd.enabled:
+                where.append("gpsd")
+            print(f"OK: {', '.join(where)}; feeds: {', '.join(cfg.feeds) or 'all defaults'}")
             return 0
         return cmd_run(args)
     except (ConfigError, TransportError, ValueError) as exc:

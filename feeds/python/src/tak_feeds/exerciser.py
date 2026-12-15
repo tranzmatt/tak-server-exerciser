@@ -45,6 +45,7 @@ class Exerciser:
         self.sink = PacedSink(sink, cfg.run.send_rate)
         self.once = once
         self.gps = gps  # optional GpsdClient
+        self._position_source: str | None = None  # last logged source: gpsd / fixed location / none
         self.stop_event = threading.Event()
         self.sent: Counter[str] = Counter()
         self.failed: Counter[str] = Counter()
@@ -64,11 +65,22 @@ class Exerciser:
         return feeds
 
     def current_areas(self) -> list[Area]:
-        """Configured areas plus, when gpsd has a fix, an area centred on it."""
+        """Configured areas plus the current position: the gpsd fix if there is one, else the fixed [location]."""
         areas = list(self.cfg.areas)
         fix = self.gps.fix if self.gps else None
+        loc = self.cfg.location
         if fix:
             areas.append(Area("gpsd", fix.lat, fix.lon, self.cfg.gpsd.radius_km))
+            source = "gpsd"
+        elif loc.lat is not None:
+            areas.append(Area(loc.name, loc.lat, loc.lon, loc.radius_km))
+            source = "fixed location"
+        else:
+            source = "none"
+        if source != self._position_source:
+            if self._position_source is not None or source != "none":
+                log.info("position source: %s", source if source != "none" else "none (waiting for a gpsd fix)")
+            self._position_source = source
         return areas
 
     # -- sending ---------------------------------------------------------------
@@ -122,6 +134,8 @@ class Exerciser:
                 pos = dict(lat=fix.lat, lon=fix.lon, course=fix.track, speed_ms=fix.speed_ms)
                 if fix.hae is not None:
                     pos["hae"] = fix.hae
+            elif self.cfg.location.lat is not None:
+                pos = dict(lat=self.cfg.location.lat, lon=self.cfg.location.lon)
             elif self.cfg.areas:
                 pos = dict(lat=self.cfg.areas[0].lat, lon=self.cfg.areas[0].lon)
             else:
