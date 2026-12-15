@@ -27,6 +27,16 @@ public final class Geo {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
+    /** Great-circle distance in kilometres (haversine, mean Earth radius). */
+    public static double distanceKm(double lat1, double lon1, double lat2, double lon2) {
+        double p1 = Math.toRadians(lat1);
+        double p2 = Math.toRadians(lat2);
+        double dp = p2 - p1;
+        double dl = Math.toRadians(lon2 - lon1);
+        double h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+        return 2 * 6371.0088 * Math.asin(Math.min(1.0, Math.sqrt(h)));
+    }
+
     /** {@code {minLon, minLat, maxLon, maxLat}} around a point, clamped to valid ranges. */
     public static double[] bbox(double lat, double lon, double radiusKm) {
         double dlat = radiusKm / 111.32;

@@ -65,4 +65,13 @@ class GeoTest {
         assertEquals(1.852, Geo.KM_PER_NM);
         assertEquals(0.514444, Geo.KNOTS_TO_MS);
     }
+
+    @Test
+    void distanceKmIsGreatCircle() {
+        assertEquals(111.19, Geo.distanceKm(0, 0, 1, 0), 0.01, "one degree of latitude");
+        assertEquals(111.19, Geo.distanceKm(0, 0, 0, 1), 0.01, "one degree of longitude at the equator");
+        assertEquals(0.0, Geo.distanceKm(27.95, -82.46, 27.95, -82.46));
+        assertEquals(Geo.distanceKm(27.9, -82.4, 28.5, -81.4), Geo.distanceKm(28.5, -81.4, 27.9, -82.4), 1e-9, "symmetric");
+        assertEquals(20015.09, Geo.distanceKm(0, 0, 0, 180), 0.5, "half way round the world");
+    }
 }
