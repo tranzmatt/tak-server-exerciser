@@ -6,7 +6,27 @@ earthquakes, fire hotspots and natural events, all sent as Cursor on Target (CoT
 
 It is a single self-contained Python program (standard library only), with a Docker image, that
 **checks what it can do before it starts**: it finds your API keys, skips feeds that lack one,
-and can follow a GPS through gpsd so the data always surrounds you.
+and can follow a GPS through gpsd, or use a fixed location when there is no GPS, so the data always
+surrounds you.
+
+## How it works
+
+```
+ public data sources            tak-feeds                       your TAK Server       clients
+ adsb.lol, aisstream.io,   -->  polls each feed around     -->  8089 (TLS, client  --> ATAK, WinTAK,
+ NWS, TomTom, USGS,             your position, converts         certificate) or       iTAK, TAKX
+ NASA FIRMS and EONET           to CoT, paces the sends         8087 (plain TCP)
+                                       ^
+                       position: gpsd, else a fixed [location]
+```
+
+- The **position** is a circle (centre, radius) around where you are. It comes from gpsd when a
+  GPS has a fix, otherwise from a fixed `[location]`; extra `[[area]]` circles are always added.
+- Each **feed** polls its public source on its own schedule and turns the results into Cursor on Target
+  events. Items have stable IDs, so a moving aircraft or ship updates in place instead of piling up,
+  and each has a stale time so old items clear themselves from the map.
+- It connects to the server **as a normal client** using a client certificate, so everything it sends
+  goes to the group that certificate is registered in.
 
 ## What appears on the map
 
@@ -58,6 +78,9 @@ docker compose down                     # stop
 
 The image is small (about 140 MB), runs as an unprivileged user with a read-only filesystem and
 no capabilities, and shuts down cleanly on `docker stop`.
+
+No GPS or gpsd? Add `TAK_LAT=... TAK_LON=...` to the `docker compose` command, or uncomment `[location]`
+in `config/config.toml` (see [No GPS?](#no-gps-set-a-fixed-location)).
 
 ### Following a GPS (gpsd) from the container
 
@@ -118,25 +141,72 @@ Before sending anything, the program works out what can run:
 | `AISSTREAM_API_KEY` | `ais` | aisstream.io |
 | `TAK_P12_PASSWORD` | client certificate | the password you set (can also be in the keys file) |
 
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `tak-feeds doctor -c config.toml [--probe]` | Checks keys, the server's TLS handshake and client certificate, gpsd and the position in use, and which feeds are ready. `--probe` also polls each ready feed once. Sends nothing. |
+| `tak-feeds run -c config.toml` | Polls the feeds and sends CoT until stopped (Ctrl-C or `docker stop`). |
+| `tak-feeds feeds` | Lists the feeds with their default intervals and what each needs. |
+| `tak-feeds check-config -c config.toml` | Validates a config file and shows the position and feeds it selects. |
+
+Useful options for `run`: `--dry-run` (print the CoT instead of sending), `--once` (poll every feed once
+and exit), `--duration SECONDS`, `--feeds adsb,eonet` (run only these), `--strict` (fail if a feed lacks
+its key), `--keys-file PATH`, and `--lat/--lon/--radius-km`. `-v` before the command turns on debug
+logging. In Docker, put the same words after the service name:
+`docker compose run --rm tak-feeds run -c /config/config.toml --dry-run --once`.
+
 ## Configuration
 
 [`python/config.example.toml`](python/config.example.toml) documents every option. In short:
 
 - `[server]`: host, port, `tls`/`tcp`, client certificate (`.p12` or PEM), CA, verification level.
-- `[[area]]`: fixed circles (lat, lon, radius km). `[gpsd]`: an extra area that follows a GPS.
+- `[location]`: a fixed position used when there is no GPS fix. `[gpsd]`: follow a GPS. `[[area]]`: extra
+  fixed circles that are always populated. You need at least one of the three.
 - `[feeds.<name>]`: per-feed `enabled`, `interval`, `max_entities` and feed-specific options
   (for example `skip_categories` and `label_style` for traffic, `min_confidence` for FIRMS).
   Leave out `[feeds]` entirely to run every feed that has what it needs.
-- `[run] send_rate` caps events per second.
+- `[run] send_rate` caps events per second. `[identity]` sets the exerciser's own callsign, UID and marker.
+
+Per-feed options (all optional; `interval` and `max_entities` apply to every feed):
+
+| Feed | Options |
+|---|---|
+| `adsb` | none (uses the area radius) |
+| `usgs` | `feed` (e.g. `2.5_day`, `significant_day`, `all_hour`), `filter_to_areas` |
+| `nws` | `shapes` (false = markers only), `max_shapes_per_alert`, `max_shape_points` |
+| `nws_obs` | `max_stations`, `max_age_hours` |
+| `eonet` | none |
+| `traffic` | `radius_km` (keep at 45 or less for one request per poll), `skip_categories` (e.g. `[7, 9]` hides lane closures and roadworks), `min_magnitude` (0 to 4), `label_style` (`text`, `emoji`, `none`) |
+| `firms` | `sources`, `day_range` (1 to 5), `min_confidence` (`low`, `nominal`, `high`) |
+| `ais` | `radius_km`, `min_update_seconds`, `connect_timeout` |
 
 ### Connecting to your TAK Server
 
 The server needs a streaming input that accepts your client certificate (the usual 8089 TLS
 input). **[docs/certificates.md](docs/certificates.md) walks through creating a dedicated,
 non-admin `exerciser` certificate** (`makeCert.sh client exerciser`, then register it with
-`UserManager`), which also works for a fresh test server. Do not reuse the admin certificate. Plain TCP on 8087 works for lab servers (`protocol = "tcp"`).
+`UserManager`), which also works for a fresh test server. Do not reuse the admin certificate.
+Plain TCP on 8087 works for lab servers (`protocol = "tcp"`).
+
 `tls_verify = "ca"` checks the server's certificate chain but not its hostname, which suits typical
 self-signed TAK deployments; use `"full"` if your certificate names match.
+
+## Troubleshooting
+
+Start with `tak-feeds doctor -c config.toml --probe`; it names the problem in most cases.
+
+| Symptom | What to check |
+|---|---|
+| `Server: ... FAILED` | Wrong host/port, the server's TLS input is not on 8089, a firewall, or the certificate is not trusted. See the table in [docs/certificates.md](docs/certificates.md). |
+| Connected, but nothing on the map | The certificate's group differs from your client's group, or the client map is not near your position. Run with `-v` and look for `sent=` counts in the stats lines. |
+| `feed traffic  skipped (TOMTOM_API_KEY not found)` | The key is not in the environment or the keys file. `doctor` shows, for each key, which of the two it came from. |
+| `gpsd ... NO FIX` | gpsd is not reachable or has no satellites. Set a fixed `[location]` as a fallback. gpsd must listen on the network (`-G`) for another machine or a container. |
+| Markers are white dots | The client ignores marker colours. The text tags (`[JAM]`, `[CLOSED]`) still say what they are; for other feeds, the callsign carries the information. |
+| Few or no weather alerts | `nws` and `nws_obs` only cover the US, and only active alerts appear. |
+| `firms: 0 events` | Often normal: no recent satellite fire detections nearby. |
+| `poll_errors` rising in the stats | The public service is rate-limiting or down; the feed retries on its next interval. |
+| Duplicate or stuck old markers | Markers expire by their stale time. Restarting with a different `[identity] uid` does not clear them; wait for expiry. |
 
 ## Be a good API citizen
 
@@ -159,13 +229,20 @@ fake WebSocket server for AIS, key-file parsing, and the preflight planner. To a
 ## Layout
 
 ```
-README.md  Dockerfile  docker-compose.yml  docker-compose.hostnet.yml
+README.md  LICENSE  Dockerfile  docker-compose.yml  docker-compose.hostnet.yml
 docker/    config.example.toml for the container
 docs/      feeds.md: the CoT contract every implementation follows
+           certificates.md: creating a client certificate on a TAK Server
 python/    the program: pyproject.toml, src/tak_feeds/, tests/, config.example.toml
+scripts/   check_no_secrets.py: pre-commit and CI guard against committing keys or certificates
+../.github/workflows/feeds.yml   CI: tests (Python 3.11-3.13), secret check, Docker build
 ```
 
-An Android (ATAK) plugin and a TAKX plugin that follow the same contract are planned.
+## Roadmap
+
+An Android (ATAK) plugin and a TAKX (desktop) plugin that follow the contract in
+[docs/feeds.md](docs/feeds.md) are planned; inside a client they would take their position from the
+client's own location. Other feeds and ideas are listed at the end of that file.
 
 ## Security: keeping keys and certificates out of git
 

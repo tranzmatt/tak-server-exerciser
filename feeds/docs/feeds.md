@@ -32,7 +32,40 @@ The exerciser's own presence marker uses the configured `identity.uid` (default 
 | traffic | `b-m-p-s-m` | `h-e` | callsign like `[JAM] I-275 +7min` or `[CLOSED] Court St – Franklin St` (tags: CRASH, JAM, CLOSED, LANE, WORKS, BROKEN, FOG, RAIN, ICE, WIND, FLOOD, HAZARD, ALERT; `label_style = "emoji"` or `"none"` for other styles); marker at the middle vertex of the affected road; opposite-direction duplicates merged (smallest id kept); stale = min(15 min, incident end) |
 | firms | `b-m-p-s-m` | `m-g` | callsign `Fire hotspot <FRP> MW`; VIIRS (SNPP, NOAA-20) detections, low confidence dropped by default, strongest first, 1-day window; stale 3 h |
 | ais | `a-n-S-C-M` (merchant: AIS types 60-89), else `a-n-S-X` | `m-g` | streaming (not polled); callsign = ship name or MMSI; `track` from SOG/COG; static data (type, destination, size) merged into later positions; at most one update per ship per 15 s; stale 15 min |
-| presence | `a-f-G-U-C` | `m-g` | the exerciser itself: at the live gpsd fix (with course and speed) if enabled, else at the first area's center |
+| presence | `a-f-G-U-C` | `m-g` | the exerciser itself, at the current position (see Position): the live gpsd fix (with course and speed), else the fixed `[location]`, else the first `[[area]]` |
+
+## Position and areas
+
+Every feed is asked for data inside a list of circular **areas** (centre, radius in km). The list is
+rebuilt before each poll, in this order:
+
+1. every configured `[[area]]` (always included);
+2. the current position, from the first source that has one:
+   1. **gpsd**, if enabled and it has a fix no older than `max_age` (60 s): an area named `gpsd`
+      with `[gpsd] radius_km` (default 150);
+   2. else the fixed **`[location]`** (`lat`, `lon`, `radius_km` default 150), which can also come from
+      `--lat/--lon/--radius-km` or `TAK_LAT/TAK_LON/TAK_RADIUS_KM`;
+   3. else nothing: feeds wait ("waiting for a gpsd fix") until a fix arrives.
+
+The source is re-evaluated continuously, so a GPS that drops out falls back to the fixed location and
+returns to GPS when the fix comes back; each change is logged. Streaming feeds (AIS) resubscribe when
+the area moves. A plugin implementation should take the position from the client's own location
+instead, with the same fixed-location fallback.
+
+## Marker colours
+
+Spot markers (`b-m-p-s-m`) carry `<color argb>` and a spot-map `<usericon>` of the same colour so ATAK
+draws them coloured, not white. Shapes (`u-d-f`) use `strokeColor`/`fillColor`.
+
+| Feed | Colour rule |
+|---|---|
+| traffic | by TomTom category: crash magenta, fog/ice/wind cyan, hazard orange, rain/flood blue, closed red, lane closed orange, roadworks yellow, broken vehicle purple. **Jam by delay: major red, moderate orange, minor amber** |
+| nws | by severity: Extreme red, Severe orange, Moderate yellow, other blue (shape outline solid, fill about 20% opaque) |
+| nws_obs | green |
+| usgs | magnitude 5 or more magenta, otherwise purple |
+| firms | FRP 50 MW or more red, otherwise orange |
+| eonet | by category: wildfires orange, storms cyan, volcanoes red, floods blue, landslides and dust brown, drought yellow, others purple/orange |
+| adsb, ais | the standard affiliation icons for their CoT type (no colour override) |
 
 ## Timing
 
@@ -60,6 +93,8 @@ declaration. TLS 1.2+ with a client certificate (8089), or plain TCP (8087).
 Protobuf (TAK Protocol v1) is not used yet.
 
 ## Adding a feed
+
+A feed returns a list of CoT events for the given areas; it should be stateless apart from caches, use the UID scheme above so tracks update in place, and set a `stale` time so stale items disappear on their own.
 
 Python: subclass `Feed` in `python/src/tak_feeds/feeds/`, implement `fetch(areas)`, register
 it in `feeds/__init__.py`, add a fixture and a test. Document it here.

@@ -1,4 +1,5 @@
 # Copy to config.toml (git-ignored) and edit.  Paths are relative to this file.
+# You need a position from at least one of: [location], [gpsd], or [[area]] (see below).
 
 [server]
 host = "tak.example.org"
@@ -48,13 +49,8 @@ lon = -77.0365
 radius_km = 100
 # name = "Office"             # label used in logs
 
-# One or more areas to populate (radius in km; ADS-B caps at ~463 km).
-[[area]]
-name = "Washington DC"
-lat = 38.8977
-lon = -77.0365
-radius_km = 150
-
+# Optional extra areas, always populated in addition to the position above (radius in km; ADS-B
+# caps at ~463 km).  Use these to cover several fixed places at once.
 # [[area]]
 # name = "San Francisco"
 # lat = 37.7749
