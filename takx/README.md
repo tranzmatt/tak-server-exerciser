@@ -192,6 +192,7 @@ Dummy key values only. File checks compared names, permissions and lengths, neve
 | Remember on: the file is `rw-------` in a `rwx------` folder, holds only the typed keys as `NAME=value`, and no value is in `takx.log`, `settings.json` or TAKX's project data | pass |
 | After a hard kill and restart, remembered keys come back (`2 remembered key(s) loaded`) | pass |
 | Unticking Remember deletes the file | pass |
+| **Show typed keys** shows only the keys you typed (editable, stays filled after Apply) and hides them again when unticked | pass |
 | gpsd chosen, TAKX killed (not closed) and restarted: gpsd is still selected | pass (this failed before the plugin kept its own `~/.tak-feeds/settings.json`) |
 
 ## Known limits
