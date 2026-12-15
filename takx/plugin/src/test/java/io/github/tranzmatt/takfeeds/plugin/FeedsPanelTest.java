@@ -74,6 +74,7 @@ class FeedsPanelTest {
     private final List<String> changes = new CopyOnWriteArrayList<>();
     private final List<String> picks = new CopyOnWriteArrayList<>();
     private final List<String> gpsdChanges = new CopyOnWriteArrayList<>();
+    private final List<String> keyChanges = new CopyOnWriteArrayList<>();
     private volatile String gpsdText = "";
     private static final String ENV_VALUE = "env-key-123456";
     private static final String FILE_VALUE = "file-key-123456";
@@ -83,6 +84,8 @@ class FeedsPanelTest {
     @BeforeEach
     void build() throws Exception {
         settings = new Settings();
+        // never read the developer's real keys file
+        settings.setKeysFile(NO_KEYS_FILE);
         adsb = new CountingFeed("adsb");
         eonet = new CountingFeed("eonet");
         position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), Optional::empty, m -> { });
@@ -92,7 +95,7 @@ class FeedsPanelTest {
         keys = new KeyResolver(settings, env::get);
         SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position, keys,
                 new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"),
-                        () -> gpsdText, () -> gpsdChanges.add("gpsd"))));
+                        () -> gpsdText, () -> gpsdChanges.add("gpsd"), () -> keyChanges.add("keys"))));
         // loading the settings at start-up tells the plugin once, so a restored gpsd choice gets followed
         await(() -> gpsdChanges.size() == 1, "the start-up gpsd sync");
         gpsdChanges.clear();
@@ -355,7 +358,7 @@ class FeedsPanelTest {
         });
         assertEquals(null, settings.pinLat());
         assertEquals(2947, settings.gpsdPort());
-        assertEquals(Settings.DEFAULT_KEYS_FILE, settings.keysFile());
+        assertEquals(NO_KEYS_FILE, settings.keysFile());
         assertEquals(List.of(), gpsdChanges);
     }
 
@@ -386,6 +389,107 @@ class FeedsPanelTest {
                 layoutAll(sub);
             }
         }
+    }
+
+    // ---- custom keys typed into the panel ----------------------------------------------------------------------
+
+    private static final String NO_KEYS_FILE =
+            java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "tak-feeds-test-no-such-keys-file").toString();
+    private static final String TYPED = "typed-key-123456";
+
+    private void type(String key, String value) throws Exception {
+        edt(() -> panel.keyField(key).setText(value));
+    }
+
+    @Test
+    void applyingATypedKeySetsItAndEmptiesTheField() throws Exception {
+        type("TOMTOM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> keys.source("TOMTOM_API_KEY") == KeyResolver.Source.CUSTOM, "the key being set");
+        assertEquals(java.util.Optional.of(TYPED), keys.get("TOMTOM_API_KEY"));
+        edt(() -> {
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length, "the field is emptied at once");
+            assertTrue(panel.keyStatusText("TOMTOM_API_KEY").endsWith("custom"), panel.keyStatusText("TOMTOM_API_KEY"));
+        });
+        await(() -> keyChanges.size() == 1, "the plugin being told");
+    }
+
+    @Test
+    void enterInTheKeyFieldAppliesToo() throws Exception {
+        type("FIRMS_MAP_KEY", TYPED);
+        edt(() -> panel.keyField("FIRMS_MAP_KEY").postActionEvent());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.CUSTOM, "the key being set");
+    }
+
+    @Test
+    void clearingATypedKeyBringsBackWhereverItWasBefore() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        type("TOMTOM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> keys.source("TOMTOM_API_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> panel.clearKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> keys.source("TOMTOM_API_KEY") == KeyResolver.Source.ENVIRONMENT, "the environment again");
+        await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("environment"), "the row to say so");
+        await(() -> keyChanges.size() == 2, "the plugin being told twice");
+    }
+
+    @Test
+    void aBlankApplyChangesNothing() throws Exception {
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        type("TOMTOM_API_KEY", "   ");
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        Thread.sleep(150);
+        assertEquals(KeyResolver.Source.MISSING, keys.source("TOMTOM_API_KEY"));
+        assertEquals(List.of(), keyChanges);
+    }
+
+    @Test
+    void aRejectedKeyIsNotStoredAndTheMessageDoesNotEchoIt() throws Exception {
+        type("TOMTOM_API_KEY", "distinctive\u0007value");
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        edt(() -> {
+            assertTrue(!panel.keyMessage.getText().isBlank(), "the user is told why");
+            assertTrue(!panel.keyMessage.getText().contains("distinctive"), panel.keyMessage.getText());
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length, "the rejected value is not left in the field either");
+        });
+        assertEquals(KeyResolver.Source.MISSING, keys.source("TOMTOM_API_KEY"));
+        assertEquals(List.of(), keyChanges);
+    }
+
+    @Test
+    void theCustomOnlyAndRememberBoxesChangeTheSettingsAndTellThePlugin() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("environment"), "the environment row");
+        edt(() -> panel.customOnlyBox.doClick());
+        await(() -> settings.customKeysOnly(), "custom only");
+        await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("missing"), "the row ignoring the environment");
+        edt(() -> panel.rememberBox.doClick());
+        await(() -> settings.rememberKeys(), "remember");
+        await(() -> keyChanges.size() == 2, "the plugin being told for each box");
+        edt(() -> panel.customOnlyBox.doClick());
+        await(() -> !settings.customKeysOnly(), "custom only off");
+    }
+
+    @Test
+    void theBoxesShowRestoredSettings() throws Exception {
+        settings.setCustomKeysOnly(true);
+        settings.setRememberKeys(true);
+        edt(() -> panel.loadFromSettings());
+        edt(() -> {
+            assertTrue(panel.customOnlyBox.isSelected());
+            assertTrue(panel.rememberBox.isSelected());
+        });
+    }
+
+    @Test
+    void noTypedValueAppearsAnywhereInThePanelOnceApplied() throws Exception {
+        type("AISSTREAM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("AISSTREAM_API_KEY").doClick());
+        await(() -> panel.keyStatusText("AISSTREAM_API_KEY").endsWith("custom"), "the row");
+        StringBuilder everything = new StringBuilder();
+        edt(() -> collectText(panel, everything));
+        assertTrue(everything.length() > 100);
+        assertTrue(!everything.toString().contains(TYPED), "the typed value must not be shown anywhere");
     }
 
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
@@ -425,7 +529,7 @@ class FeedsPanelTest {
         custom.setRadiusKm(40);
         custom.setEnabledFeeds(List.of("eonet"));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new KeyResolver(custom, env::get), new FeedsPanel.Hooks(null, null, null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new KeyResolver(custom, env::get), new FeedsPanel.Hooks(null, null, null, null, null, null)));
         assertFalse(p[0].showLocal.isSelected());
         assertTrue(p[0].sendServer.isSelected());
         assertTrue(p[0].pinnedMode.isSelected());
@@ -596,7 +700,7 @@ class FeedsPanelTest {
         List<String> before = new ArrayList<>();
         Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new KeyResolver(new Settings(), env::get), new FeedsPanel.Hooks(null, null, null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new KeyResolver(new Settings(), env::get), new FeedsPanel.Hooks(null, null, null, null, null, null)));
         edt(() -> p[0].startStop.doClick());
         await(controller::running, "started by the second panel");
         controller.stop();

@@ -25,6 +25,7 @@ import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.HttpSource;
 import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
 import io.github.tranzmatt.takfeeds.core.KeyResolver;
+import io.github.tranzmatt.takfeeds.core.KeyVault;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -65,6 +66,9 @@ public class TakFeedsPlugin extends AAppPlugin {
     private final IGlobeManager globes;
     private final ITakServerConnectionManager servers;
     private final Settings settings = new Settings();
+    private final KeyResolver keys = new KeyResolver(settings, System::getenv);
+    /** Typed keys the user chose to remember: this operating-system user's own folder, never a shared one. */
+    private final KeyVault vault = new KeyVault(java.nio.file.Path.of(System.getProperty("user.home"), ".tak-feeds", "custom-keys"));
     private FeedsPanel panel;
     private FeedController controller;
     private PositionResolver position;
@@ -107,12 +111,13 @@ public class TakFeedsPlugin extends AAppPlugin {
             controller.setFeedEnabled(name, settings.enabledFeeds().contains(name));
         }
 
+        loadRememberedKeys();
         FeedController built = controller;
         PositionResolver resolver = position;
         picker = new MapPicker(globes);
         overlay = new PinOverlay(localSink);
-        panel = new FeedsPanel(settings, built, resolver, new KeyResolver(settings, System::getenv),
-                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync));
+        panel = new FeedsPanel(settings, built, resolver, keys,
+                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync, this::keysChanged));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
                 .setIcon(ICON_URL)
@@ -217,6 +222,36 @@ public class TakFeedsPlugin extends AAppPlugin {
         LOG.info("tak-feeds stopped");
     }
 
+    /** If the user asked to remember typed keys, brings them back from this user's own file. Values are never logged. */
+    private void loadRememberedKeys() {
+        if (!settings.rememberKeys()) {
+            return;
+        }
+        int n = 0;
+        for (var e : vault.load().entrySet()) {
+            try {
+                keys.setCustom(e.getKey(), e.getValue());
+                n++;
+            } catch (IllegalArgumentException ignored) {
+                // a damaged line in the file; skip it
+            }
+        }
+        LOG.info("tak-feeds: " + n + " remembered key(s) loaded");
+    }
+
+    /** A typed key or the remember choice changed: keep the file in step, or remove it if remembering is off. */
+    private void keysChanged() {
+        try {
+            if (settings.rememberKeys()) {
+                vault.save(keys.customValues());
+            } else {
+                vault.delete();
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("tak-feeds: could not update the remembered keys: " + io.github.tranzmatt.takfeeds.core.Secrets.redact(e.getMessage()));
+        }
+    }
+
     /** TAKX saves this with its own settings and hands it back through {@link #restore}. */
     @Override
     public String store() {
@@ -227,6 +262,7 @@ public class TakFeedsPlugin extends AAppPlugin {
     public void restore(String saved) {
         settings.apply(Settings.fromJson(saved));
         LOG.info("tak-feeds: settings restored");
+        loadRememberedKeys();
         FeedsPanel shown = panel;
         if (shown != null) {
             javax.swing.SwingUtilities.invokeLater(shown::loadFromSettings);

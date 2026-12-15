@@ -47,15 +47,25 @@ there is no toolbar button to find.)
     button (Enter in the field or leaving the field does the same). A field that is not valid turns red and nothing changes.
 - **Radius**: how far around the position to look, 1 to 2000 km (default 150).
 - **Feeds**: tick the ones you want; each shows its state, how many events it has sent, and its last error.
-- **API keys**: the section lists TomTom, FIRMS and AISstream and says where each key was found: `environment`,
-  `keys file` or `missing`. A key is looked up in the environment first (TAKX must have been started from a
-  shell where it is set), then in a keys file (default `~/.bashrc.keys`; change the path in the panel). The file is
-  *read*, never run, and only these three names are looked at: lines `NAME=value` and `export NAME=value`, with
-  optional quotes and a trailing `# comment`; anything needing shell expansion (`$(...)`, backticks, `${...}`) is
-  ignored. Both the environment and the file belong to the user who started TAKX, so a key set for one user is not
-  seen by another. **No feed uses these keys yet** (traffic, fires and ships arrive in later slices); this is the
-  part that finds and protects them. Key values are never shown, saved by this plugin, or written to the log:
-  they are masked in every error message.
+- **API keys**: the section lists TomTom, FIRMS and AISstream and says where each key was found: `custom`,
+  `environment`, `keys file` or `missing`. A key is looked up in this order:
+  1. a key you typed into the panel (**custom**);
+  2. the environment (TAKX must have been started from a shell where it is set);
+  3. a keys file (default `~/.bashrc.keys`; change the path in the panel). The file is *read*, never run, and
+     only these three names are looked at: lines `NAME=value` and `export NAME=value`, with optional quotes and a
+     trailing `# comment`; anything needing shell expansion (`$(...)`, backticks, `${...}`) is ignored.
+
+  Both the environment and the file belong to the user who started TAKX, so a key set for one user is not seen by
+  another. To use a different key just for TAKX, type it in the key's box and press **Apply**: the box empties at
+  once and the value is shown nowhere. **Clear** forgets it, and the environment and file apply again. Tick *Use my
+  custom keys instead of the environment and file* to ignore those two sources for every key.
+  Typed keys are forgotten when TAKX closes **unless** you tick *Remember custom keys on this computer*. Then they
+  are kept in `~/.tak-feeds/custom-keys` in your own home folder (folder `rwx------`, file `rw-------`, so other
+  users cannot read it). It is not encrypted, so anyone who can read your files can read it; unticking the box
+  deletes the file. Nothing is ever put under `/opt` or in TAKX's shared project data, and the plugin's own
+  settings never contain a key. **No feed uses these keys yet** (traffic, fires and ships arrive in later
+  slices); this is the part that finds and protects them. Key values are never shown, saved in the plugin's
+  settings, or written to the log: they are masked in every error message.
 - Choices are saved through TAKX. No API keys or passwords are ever saved or shown.
 
 Every 60 seconds a line is written to `takx.log`: `tak-feeds: local=<n> server=<n> position=... feeds=...`.
@@ -167,7 +177,7 @@ Found and fixed during this acceptance: pressing Enter in a field was the only w
 ## Known limits
 
 - Only aircraft and natural events so far. The weather, traffic, fire and ship feeds are still to come.
-- API keys come only from the environment or a keys file; there is no way to type one into the panel yet.
+- Remembered keys are a plain file readable only by you, not encrypted. There is no keychain or password vault support.
 - Not tried on TAKX 5.9.0 / Java 25.
 - Position follows one area; changes of less than 5% of the radius (at least 0.25 km) are ignored on purpose so
   GPS noise does not restart polling.

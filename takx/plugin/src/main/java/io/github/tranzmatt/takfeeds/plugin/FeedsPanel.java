@@ -31,6 +31,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JRadioButton;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
@@ -53,10 +54,12 @@ final class FeedsPanel extends JPanel {
      * is no map to pick on); {@code cancelPick} abandons it; {@code pinStateChanged} runs, off the event thread,
      * after the pin, radius or position mode changes. {@code gpsdStatus} gives the one-line gpsd state to show (it
      * must not block); {@code gpsdChanged} runs, off the event thread, after the position mode or the gpsd host or
-     * port changes, so gpsd can be started, restarted or stopped.
+     * port changes, so gpsd can be started, restarted or stopped. {@code keysChanged} runs, off the event thread,
+     * after the user sets or clears a typed key or changes the custom-only or remember choice (never when settings
+     * are merely loaded), so the plugin can save or delete the remembered keys.
      */
     record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged, Supplier<String> gpsdStatus,
-            Runnable gpsdChanged) {}
+            Runnable gpsdChanged, Runnable keysChanged) {}
 
     private static final class Row {
         final JCheckBox box;
@@ -97,6 +100,12 @@ final class FeedsPanel extends JPanel {
     final JLabel gpsdStatusLine = new JLabel(" ");
     final JTextField keysFileField = new JTextField(14);
     private final Map<String, JLabel> keyLabels = new LinkedHashMap<>();
+    private final Map<String, JPasswordField> keyFields = new LinkedHashMap<>();
+    private final Map<String, JButton> keyApplyButtons = new LinkedHashMap<>();
+    private final Map<String, JButton> keyClearButtons = new LinkedHashMap<>();
+    final JCheckBox customOnlyBox = new JCheckBox("<html>Use my custom keys instead<br>of the environment and file</html>");
+    final JCheckBox rememberBox = new JCheckBox("<html>Remember custom keys on<br>this computer</html>");
+    final JLabel keyMessage = new JLabel(" ");
     final JTextField latField = new JTextField(9);
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
@@ -189,19 +198,46 @@ final class FeedsPanel extends JPanel {
         add(feedsPanel);
 
         JPanel keysPanel = titled("API keys");
-        keysPanel.add(new JLabel("Read from the environment, then this file:"));
+        keysPanel.add(new JLabel("Typed here, then environment, then file:"));
         JPanel fileRow = flow();
         fileRow.add(keysFileField);
         fileRow.add(applyKeysButton);
         keysPanel.add(fileRow);
+        customOnlyBox.setAlignmentX(LEFT_ALIGNMENT);
+        customOnlyBox.setToolTipText("Ignore the environment and the keys file for every key");
+        keysPanel.add(customOnlyBox);
+        rememberBox.setAlignmentX(LEFT_ALIGNMENT);
+        rememberBox.setToolTipText("Saved in ~/.tak-feeds/custom-keys, readable only by you. Off by default: typed keys are then forgotten when TAKX closes.");
+        keysPanel.add(rememberBox);
         for (String name : KeyNames.ALL) {
             JLabel label = new JLabel(" ");
             keyLabels.put(name, label);
             label.setAlignmentX(LEFT_ALIGNMENT);
             keysPanel.add(label);
+            JPasswordField field = new JPasswordField(10);
+            JButton apply = new JButton("Apply");
+            JButton clear = new JButton("Clear");
+            keyFields.put(name, field);
+            keyApplyButtons.put(name, apply);
+            keyClearButtons.put(name, clear);
+            field.setToolTipText("Type a key for " + displayName(name) + " and press Apply");
+            field.addActionListener(e -> applyKey(name));
+            apply.addActionListener(e -> applyKey(name));
+            clear.setToolTipText("Forget the typed key");
+            clear.addActionListener(e -> clearKey(name));
+            JPanel row = flow();
+            row.add(field);
+            row.add(apply);
+            row.add(clear);
+            keysPanel.add(row);
         }
+        keyMessage.setForeground(new Color(180, 30, 30));
+        keyMessage.setAlignmentX(LEFT_ALIGNMENT);
+        keysPanel.add(keyMessage);
         add(keysPanel);
         add(javax.swing.Box.createVerticalGlue());
+        customOnlyBox.addActionListener(e -> keyOptionsChanged());
+        rememberBox.addActionListener(e -> keyOptionsChanged());
         keysFileField.addActionListener(e -> applyKeysFile());
         applyKeysButton.setToolTipText("Use this keys file");
         applyKeysButton.addActionListener(e -> applyKeysFile());
@@ -341,6 +377,8 @@ final class FeedsPanel extends JPanel {
             gpsdHostField.setText(settings.gpsdHost());
             gpsdPortField.setText(String.valueOf(settings.gpsdPort()));
             keysFileField.setText(settings.keysFile());
+            customOnlyBox.setSelected(settings.customKeysOnly());
+            rememberBox.setSelected(settings.rememberKeys());
             keysFileField.setBackground(normalFieldColor);
             latField.setText(settings.pinLat() == null ? "" : Fmt.fixed(settings.pinLat(), 6));
             lonField.setText(settings.pinLon() == null ? "" : Fmt.fixed(settings.pinLon(), 6));
@@ -401,6 +439,64 @@ final class FeedsPanel extends JPanel {
         };
     }
 
+    JPasswordField keyField(String key) {
+        return keyFields.get(key);
+    }
+
+    JButton applyKeyButton(String key) {
+        return keyApplyButtons.get(key);
+    }
+
+    JButton clearKeyButton(String key) {
+        return keyClearButtons.get(key);
+    }
+
+    private void keysChanged() {
+        if (hooks.keysChanged() != null) {
+            off(hooks.keysChanged());
+        }
+    }
+
+    /** Takes the typed key out of the field at once and gives it to the resolver. Blank does nothing. */
+    private void applyKey(String name) {
+        JPasswordField field = keyFields.get(name);
+        char[] typed = field.getPassword();
+        field.setText("");
+        try {
+            String value = new String(typed);
+            if (value.isBlank()) {
+                return;
+            }
+            keys.setCustom(name, value);
+            keyMessage.setText(" ");
+        } catch (IllegalArgumentException e) {
+            keyMessage.setText("Not a valid key: remove control characters");
+            return;
+        } finally {
+            java.util.Arrays.fill(typed, '\0');
+        }
+        refreshKeys();
+        keysChanged();
+    }
+
+    private void clearKey(String name) {
+        keyFields.get(name).setText("");
+        keyMessage.setText(" ");
+        keys.clearCustom(name);
+        refreshKeys();
+        keysChanged();
+    }
+
+    private void keyOptionsChanged() {
+        if (loading) {
+            return;
+        }
+        settings.setCustomKeysOnly(customOnlyBox.isSelected());
+        settings.setRememberKeys(rememberBox.isSelected());
+        refreshKeys();
+        keysChanged();
+    }
+
     /** What the row for {@code key} says, for example {@code TomTom: environment}. Never the key itself. */
     String keyStatusText(String key) {
         return keyLabels.get(key).getText();
@@ -409,6 +505,7 @@ final class FeedsPanel extends JPanel {
     private void refreshKeys() {
         for (Map.Entry<String, JLabel> e : keyLabels.entrySet()) {
             String where = switch (keys.source(e.getKey())) {
+                case CUSTOM -> "custom";
                 case ENVIRONMENT -> "environment";
                 case FILE -> "keys file";
                 case MISSING -> "missing";

@@ -27,6 +27,12 @@ class KeyResolverTest {
     private final Map<String, String> env = new HashMap<>();
     private final KeyResolver keys = new KeyResolver(settings, env::get);
 
+    /** Never read the developer's real keys file: unless a test sets its own, the keys file does not exist. */
+    @org.junit.jupiter.api.BeforeEach
+    void noRealKeysFile() {
+        settings.setKeysFile(dir.resolve("no-keys-file-here").toString());
+    }
+
     private Path keysFile(String content) throws IOException {
         Path f = dir.resolve("keys");
         Files.writeString(f, content);
@@ -122,7 +128,7 @@ class KeyResolverTest {
 
     @Test
     void theKeysFileSettingDefaultsRoundTripsAndFallsBackWhenBlank() {
-        assertEquals("~/.bashrc.keys", settings.keysFile());
+        assertEquals("~/.bashrc.keys", new Settings().keysFile());
         settings.setKeysFile("/somewhere/keys");
         assertEquals("/somewhere/keys", Settings.fromJson(settings.toJson()).keysFile());
         settings.setKeysFile("   ");
@@ -134,5 +140,91 @@ class KeyResolverTest {
         other.setKeysFile("/copied");
         settings.apply(other);
         assertEquals("/copied", settings.keysFile());
+    }
+
+    // ---- custom keys (typed by the user, kept in memory) ----------------------------------------------------
+
+    private static final String CUSTOM_VALUE = "custom-key-123456";
+
+    @Test
+    void aCustomKeyBeatsTheEnvironmentAndTheFile() throws IOException {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        keysFile("TOMTOM_API_KEY=" + FILE_VALUE + "\n");
+        keys.setCustom("TOMTOM_API_KEY", CUSTOM_VALUE);
+        assertEquals(Optional.of(CUSTOM_VALUE), keys.get("TOMTOM_API_KEY"));
+        assertEquals(KeyResolver.Source.CUSTOM, keys.source("TOMTOM_API_KEY"));
+    }
+
+    @Test
+    void clearingACustomKeyBringsBackTheEnvironment() {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        keys.setCustom("TOMTOM_API_KEY", CUSTOM_VALUE);
+        keys.clearCustom("TOMTOM_API_KEY");
+        assertEquals(KeyResolver.Source.ENVIRONMENT, keys.source("TOMTOM_API_KEY"));
+        assertEquals(Optional.of(ENV_VALUE), keys.get("TOMTOM_API_KEY"));
+    }
+
+    @Test
+    void customOnlyIgnoresTheEnvironmentAndTheFileForEveryKey() throws IOException {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        keysFile("FIRMS_MAP_KEY=" + FILE_VALUE + "\n");
+        keys.setCustom("AISSTREAM_API_KEY", CUSTOM_VALUE);
+        settings.setCustomKeysOnly(true);
+        assertEquals(KeyResolver.Source.MISSING, keys.source("TOMTOM_API_KEY"));
+        assertEquals(Optional.empty(), keys.get("TOMTOM_API_KEY"));
+        assertEquals(KeyResolver.Source.MISSING, keys.source("FIRMS_MAP_KEY"));
+        assertEquals(KeyResolver.Source.CUSTOM, keys.source("AISSTREAM_API_KEY"));
+        settings.setCustomKeysOnly(false);
+        assertEquals(KeyResolver.Source.ENVIRONMENT, keys.source("TOMTOM_API_KEY"));
+        assertEquals(KeyResolver.Source.FILE, keys.source("FIRMS_MAP_KEY"));
+    }
+
+    @Test
+    void aCustomValueIsTrimmedAndABlankOneClears() {
+        keys.setCustom("FIRMS_MAP_KEY", "  " + CUSTOM_VALUE + " \t");
+        assertEquals(Optional.of(CUSTOM_VALUE), keys.get("FIRMS_MAP_KEY"));
+        keys.setCustom("FIRMS_MAP_KEY", "   ");
+        assertEquals(KeyResolver.Source.MISSING, keys.source("FIRMS_MAP_KEY"));
+        keys.setCustom("FIRMS_MAP_KEY", CUSTOM_VALUE);
+        keys.setCustom("FIRMS_MAP_KEY", null);
+        assertEquals(KeyResolver.Source.MISSING, keys.source("FIRMS_MAP_KEY"));
+    }
+
+    @Test
+    void aCustomValueWithALineBreakIsRejectedWithoutEchoingIt() {
+        for (String bad : new String[] {"distinctive\nvalue", "distinctive\rvalue", "distinctive\u0007value"}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> keys.setCustom("TOMTOM_API_KEY", bad));
+            assertFalse(e.getMessage().contains("distinctive"), e.getMessage());
+        }
+        assertEquals(KeyResolver.Source.MISSING, keys.source("TOMTOM_API_KEY"));
+        assertThrows(IllegalArgumentException.class, () -> keys.setCustom("HOME", CUSTOM_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> keys.clearCustom("HOME"));
+    }
+
+    @Test
+    void customValuesAreACopyForTheVaultAndAreRedactedWhenSet() {
+        keys.setCustom("TOMTOM_API_KEY", CUSTOM_VALUE);
+        Map<String, String> copy = keys.customValues();
+        assertEquals(Map.of("TOMTOM_API_KEY", CUSTOM_VALUE), copy);
+        copy.clear();
+        assertEquals(Optional.of(CUSTOM_VALUE), keys.get("TOMTOM_API_KEY"));
+        assertEquals("a *** b", Secrets.redact("a " + CUSTOM_VALUE + " b"));
+        assertFalse((keys + " " + keys.source("TOMTOM_API_KEY") + " " + settings.toJson()).contains(CUSTOM_VALUE));
+    }
+
+    @Test
+    void theTwoNewSettingsDefaultToOffRoundTripAndAreCopiedByApply() {
+        assertFalse(settings.customKeysOnly());
+        assertFalse(settings.rememberKeys());
+        settings.setCustomKeysOnly(true);
+        settings.setRememberKeys(true);
+        Settings back = Settings.fromJson(settings.toJson());
+        assertEquals(true, back.customKeysOnly());
+        assertEquals(true, back.rememberKeys());
+        Settings mine = new Settings();
+        mine.apply(settings);
+        assertEquals(true, mine.customKeysOnly());
+        assertEquals(true, mine.rememberKeys());
+        assertEquals(false, Settings.fromJson("{\"customKeysOnly\":\"yes\",\"rememberKeys\":1}").customKeysOnly());
     }
 }

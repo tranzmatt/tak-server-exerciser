@@ -33,6 +33,8 @@ public final class Settings {
     private String gpsdHost = DEFAULT_GPSD_HOST;
     private int gpsdPort = DEFAULT_GPSD_PORT;
     private String keysFile = DEFAULT_KEYS_FILE;
+    private boolean customKeysOnly;
+    private boolean rememberKeys;
 
     public synchronized boolean localOutput() {
         return localOutput;
@@ -150,6 +152,24 @@ public final class Settings {
         return port >= 1 && port <= 65535;
     }
 
+    /** True if only keys typed into the panel count: the environment and the keys file are ignored for every key. */
+    public synchronized boolean customKeysOnly() {
+        return customKeysOnly;
+    }
+
+    public synchronized void setCustomKeysOnly(boolean v) {
+        this.customKeysOnly = v;
+    }
+
+    /** True if keys typed into the panel are kept on this computer between runs (never in these settings). */
+    public synchronized boolean rememberKeys() {
+        return rememberKeys;
+    }
+
+    public synchronized void setRememberKeys(boolean v) {
+        this.rememberKeys = v;
+    }
+
     /** The file API keys are read from when they are not in the environment; {@code ~} means the home folder. */
     public synchronized String keysFile() {
         return keysFile;
@@ -200,6 +220,8 @@ public final class Settings {
             this.gpsdHost = copy.gpsdHost;
             this.gpsdPort = copy.gpsdPort;
             this.keysFile = copy.keysFile;
+            this.customKeysOnly = copy.customKeysOnly;
+            this.rememberKeys = copy.rememberKeys;
         }
     }
 
@@ -216,6 +238,8 @@ public final class Settings {
         m.put("gpsdHost", gpsdHost);
         m.put("gpsdPort", gpsdPort);
         m.put("keysFile", keysFile);
+        m.put("customKeysOnly", customKeysOnly);
+        m.put("rememberKeys", rememberKeys);
         return Json.write(m);
     }
 
@@ -289,6 +313,12 @@ public final class Settings {
             } catch (IllegalArgumentException ignored) {
                 // keep the default
             }
+        }
+        if (m.get("customKeysOnly") instanceof Boolean b) {
+            s.customKeysOnly = b;
+        }
+        if (m.get("rememberKeys") instanceof Boolean b) {
+            s.rememberKeys = b;
         }
         return s;
     }
