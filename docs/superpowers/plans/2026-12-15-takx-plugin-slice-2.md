@@ -2,22 +2,22 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (the user chose inline execution for slice 1) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let the user pick a gpsd server as the position source, and give the plugin a key layer (custom value, environment, keys file) with secret redaction, ready for the keyed feeds in slice 3.
+**Goal:** Let the user pick a gpsd server as the position source, and give the plugin a read-only key layer (environment, then a keys file) that shows where each key was found, with secret redaction, ready for the keyed feeds in slice 3. Typing custom keys into the panel, and remembering them, is the last task (Task 9).
 
-**Architecture:** Everything new except the panel and plugin wiring lives in the TAKX-free `takx/core` (JDK only, `--release 17`, `-Xlint:all -Werror`): a gpsd client, a follower that starts and stops it to match the settings, a keys-file parser, a key resolver, an owner-only key vault and a secret redactor. The Swing panel gets a gpsd source and an "API keys" section, tested headlessly like the rest of the panel. No new TAKX API is called, so `plugin/api-calls.txt` does not change.
+**Architecture:** Everything new except the panel and plugin wiring lives in the TAKX-free `takx/core` (JDK only, `--release 17`, `-Xlint:all -Werror`): a gpsd client, a follower that starts and stops it to match the settings, a keys-file parser, a read-only key resolver and a secret redactor (the owner-only key vault arrives in Task 9). The Swing panel gets a gpsd source and an "API keys" section, tested headlessly like the rest of the panel. No new TAKX API is called, so `plugin/api-calls.txt` does not change.
 
 **Tech Stack:** Java 17 (JDK only), Swing, JUnit 5 through `takx/build.sh test`.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-takx-plugin-design.md`, sections "Position" and "API keys and tokens". Python behaviour to match: `feeds/python/src/tak_feeds/gpsd.py`, `keys.py`, `http.py` (`redact`).
 
-**Scope:** the user asked for gpsd selection and API keys. The weather feeds (nws, nws_obs, usgs) and the keyed feeds (traffic, firms, ais) are not in this slice. The three key names exist and resolve, but no feed reads them until slice 3.
+**Scope:** the user asked for gpsd selection and API keys. The weather feeds (nws, nws_obs, usgs) and the keyed feeds (traffic, firms, ais) are not in this slice. The three key names exist and resolve, but no feed reads them until slice 3. Users who need a key set it in the environment (or the keys file) before starting TAKX; custom keys typed in the panel come last, after everything else is accepted.
 
 ## Global Constraints
 
 - Core stays plain JDK: compiled `--release 17 -Xlint:all -Werror`; no TAKX imports in `takx/core` or in the panel.
 - **A key value never appears** in `Settings.toJson()`, any log line, any `FeedStatus` text, any `toString()` or exception message, or the panel (shown as source only: custom / environment / keys file / missing).
-- Key resolution per key, first hit wins: custom value, then environment variable, then keys file. Keys file is **parsed, never executed**; only the names asked for are read; lines needing shell expansion are ignored (same rules as `keys.py`).
-- Custom keys live **in memory only** unless "Remember" is ticked; then they are saved to `~/.tak-feeds/custom-keys` with owner-only permissions (best effort on Windows), never into `Settings` JSON or the TAKX project.
+- Key resolution per key, first hit wins: environment variable, then keys file (a custom value, added in Task 9, will come first). Keys file is **parsed, never executed**; only the names asked for are read; lines needing shell expansion are ignored (same rules as `keys.py`).
+- Task 9 only: custom keys live **in memory only** unless "Remember" is ticked; then they are saved to `~/.tak-feeds/custom-keys` with owner-only permissions (best effort on Windows), never into `Settings` JSON or the TAKX project.
 - **Keys are per operating-system user.** TAKX installs under `/opt` and its project data under `/usr/local/TAKX/ProjectData` are shared, so nothing secret goes there: the vault folder is `~/.tak-feeds` of the user running TAKX (`user.home`), created `rwx------`, the file `rw-------`. The keys-file default `~/.bashrc.keys` and the environment are also per user, because each is resolved in that user's own process.
 - gpsd follows the Python semantics: send `?WATCH={"enable":true,"json":true};`, use TPV reports with `mode >= 2`, a fix older than 60 s is no fix, reconnect with backoff 1 s doubling to 30 s.
 - Every panel row fits a 300 px docked panel (existing test `everyRowFitsANarrowDockedPanel`).
@@ -31,8 +31,7 @@
 - gpsd host unreachable or wrong: panel stays responsive, shows why, `close()` returns promptly even mid-connect or mid-backoff (Task 1).
 - Changing host or port while running reconnects to the new one and drops the old fix (Task 2).
 - Keys file missing, unreadable, or containing quotes, comments or `$(...)`: treated as missing, no crash (Task 3).
-- A custom value pasted with surrounding spaces or a newline: trimmed or rejected, never stored with a newline (Task 4).
-- Vault file created readable by others for a moment before permissions are set (Task 4).
+- Task 9 only: a custom value pasted with surrounding spaces or a newline is trimmed or rejected; the vault file is never readable by others, even briefly.
 
 ---
 
@@ -86,22 +85,22 @@
 - [ ] **Step 4: Run to verify they pass**: `./build.sh test`. Expected: all pass.
 - [ ] **Step 5: Commit**: `takx core: keys file parser and secret redaction`.
 
-### Task 4: key resolver and vault
+### Task 4: read-only key resolver
 
 **Files:**
-- Create: `KeyNames.java`, `KeyResolver.java`, `KeyVault.java`
+- Create: `KeyNames.java`, `KeyResolver.java` (core folder as above)
 - Modify: `Settings.java`
-- Test: `KeyResolverTest.java`, `KeyVaultTest.java`, additions to `SettingsTest`
+- Test: `KeyResolverTest.java`, additions to `SettingsTest`
 
 **Interfaces:**
 - Consumes: `KeysFile`, `Secrets`, `Settings`.
-- Produces: `KeyNames.ALL` = `List.of("TOMTOM_API_KEY","FIRMS_MAP_KEY","AISSTREAM_API_KEY")`. `Settings`: `keysFile()` (default `~/.bashrc.keys`), `setKeysFile(String)`, `customKeysOnly()` (default false), `setCustomKeysOnly(boolean)`, `rememberKeys()` (default false), `setRememberKeys(boolean)`, all in JSON (never key values). `KeyResolver(Settings settings, Function<String,String> env)` with `void setCustom(String name, String value)` (trims; blank clears; a value containing a line break throws `IllegalArgumentException` without echoing it; unknown name throws), `void clearCustom(String name)`, `Map<String,String> customValues()` (copy, for the vault only), `Optional<String> get(String name)` (registers the value with `Secrets`), `Source source(String name)`, `enum Source { CUSTOM, ENVIRONMENT, FILE, MISSING }`. Order custom, environment, keys file; when `customKeysOnly()` is true only the custom value counts. The keys file is re-read only when its modification time or size changes. No `toString` of any of these types contains a value. `KeyVault(Path file)`: `save(Map<String,String>)`, `Map<String,String> load()` (known names only; missing file gives an empty map), `delete()`.
+- Produces: `KeyNames.ALL` = `List.of("TOMTOM_API_KEY","FIRMS_MAP_KEY","AISSTREAM_API_KEY")`. `Settings.keysFile()` (default `~/.bashrc.keys`) and `setKeysFile(String)`, in JSON, apply and `fromJson` (a blank value restores the default). `KeyResolver(Settings settings, Function<String,String> env)` with `Optional<String> get(String name)` (registers any value it returns with `Secrets`), `Source source(String name)`, `enum Source { ENVIRONMENT, FILE, MISSING }`; an unknown name throws `IllegalArgumentException`. Order: environment, then keys file; an empty environment value counts as unset. The file is re-read only when its modification time or size changes, and changing `keysFile` takes effect immediately. No `toString` of these types contains a value.
 
-- [ ] **Step 1: Write the failing tests.** Resolver: each of the four sources, order when all three exist, `customKeysOnly` ignores environment and file, whitespace trimmed, `"a\nb"` rejected with a message not containing `a`, `source()` after `clearCustom`, keys-file edit picked up after the file changes, `Settings.toJson()` and `resolver.toString()` and `source(...).toString()` never contain `test-key-123456` after it was set, JSON round trip of the three new settings. Vault (temp dir): save then load round-trips; on a POSIX file system the saved file is `rw-------`, its folder `rwx------`, and neither was ever wider (create it with the permissions set, not chmod afterwards); a second save replaces atomically; `delete()` removes it; a corrupt or foreign line is ignored on load.
+- [ ] **Step 1: Write the failing tests.** Each source; environment beats file when both exist; blank environment value falls through to the file; a keys-file edit is picked up after the file changes; changing `setKeysFile` to another file is picked up; a missing keys file gives `MISSING` without throwing; `Settings.toJson()`, `resolver.toString()` and `source(...).toString()` never contain `test-key-123456` after it was resolved; `get` of a resolved value makes `Secrets.redact` mask it; JSON round trip of `keysFile`.
 - [ ] **Step 2: Run to verify they fail**: `./build.sh test`. Expected: compile errors.
-- [ ] **Step 3: Implement** the three classes and the settings fields. `KeyVault` writes `NAME=value` lines to a temp file in the same folder created with `PosixFilePermissions` `rw-------` where supported (on other systems best effort via `File.setReadable/Writable(…, true)` after removing group/other), then moves it into place.
+- [ ] **Step 3: Implement** the two classes and the setting.
 - [ ] **Step 4: Run to verify they pass**: `./build.sh test`. Expected: all pass.
-- [ ] **Step 5: Commit**: `takx core: key resolver and owner-only vault`.
+- [ ] **Step 5: Commit**: `takx core: read-only key resolver`.
 
 ### Task 5: panel, gpsd source
 
@@ -119,20 +118,20 @@
 - [ ] **Step 4: Run to verify they pass**: `./build.sh test`. Expected: all pass.
 - [ ] **Step 5: Commit**: `takx plugin: choose gpsd in the panel`.
 
-### Task 6: panel, API keys
+### Task 6: panel, API keys status
 
 **Files:**
 - Modify: `FeedsPanel.java`; Test: `FeedsPanelTest.java` (paths as in Task 5)
 
 **Interfaces:**
-- Consumes: `KeyResolver`, `KeyNames.ALL`, `Settings` key fields.
-- Produces: constructor `FeedsPanel(Settings, FeedController, PositionResolver, KeyResolver, Hooks)`; `Hooks` gains `Runnable keysChanged` (called when custom keys, the remember switch or the custom-only switch change, off the event thread). An "API keys" section: checkbox `customOnly` "Use my custom keys instead of the environment", text field `keysFileField`, then per key a row with the name and its source label, then a masked `JPasswordField` and a **Clear** button, then checkbox `remember` "Remember custom keys on this computer".
+- Consumes: `KeyResolver`, `KeyNames.ALL`, `Settings.keysFile/setKeysFile`.
+- Produces: constructor `FeedsPanel(Settings, FeedController, PositionResolver, KeyResolver, Hooks)`; an "API keys" section with a text field `keysFileField` ("Keys file"), and one row per key showing its name and where it was found (`environment`, `keys file` or `missing`), refreshed with the existing tick. The section says the keys are read when TAKX starts from the environment, and never shows a value.
 
-- [ ] **Step 1: Write the failing tests.** Typing `test-key-123456` in a key field and pressing Enter calls `keys.setCustom`, empties the field and sets that row's source label to `custom`; **Clear** calls `clearCustom` and the label returns to the resolved source (`environment`, `keys file` or `missing`); a rejected value (with a line break) leaves the key unset and shows a short message that does not contain the value; ticking `customOnly` or `remember` updates the settings and calls `keysChanged`; the keys-file field applies on Enter or focus loss; no component text, tooltip or accessible name in the whole panel ever contains `test-key-123456` (walk the tree); `everyRowFitsANarrowDockedPanel` still passes.
+- [ ] **Step 1: Write the failing tests.** With a resolver whose environment has one key and whose file has another, the rows read `environment`, `keys file` and `missing` for the three names; editing the keys-file field and pressing Enter (or losing focus) calls `setKeysFile`, and the rows update on the next refresh; no component text, tooltip or accessible name in the whole panel contains `test-key-123456` (walk the tree); `everyRowFitsANarrowDockedPanel` still passes.
 - [ ] **Step 2: Run to verify they fail**: `./build.sh test`. Expected: compile errors or missing-field failures.
-- [ ] **Step 3: Implement** the section. Read the password as `char[]`, hand it over as a `String`, and zero the array and clear the field straight away. Refresh the source labels with the existing tick. Update all constructor calls.
+- [ ] **Step 3: Implement** the section and update all constructor calls (plugin and tests).
 - [ ] **Step 4: Run to verify they pass**: `./build.sh test`. Expected: all pass.
-- [ ] **Step 5: Commit**: `takx plugin: API keys section`.
+- [ ] **Step 5: Commit**: `takx plugin: API keys status section`.
 
 ### Task 7: plugin wiring, docs and guard
 
@@ -141,17 +140,35 @@
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: the plugin builds a `GpsdFollower` and passes it to `PositionResolver`; builds `KeyResolver(settings, System::getenv)` and a `KeyVault(~/.tak-feeds/custom-keys)`; `Hooks.gpsdChanged` calls `follower.sync()`; `Hooks.keysChanged` saves the custom keys to the vault when `rememberKeys()` is on and deletes the vault file when it is off; `restore()` loads the vault into the resolver when `rememberKeys()` is on; `stop()` closes the follower. The 60-second log line gains the gpsd status text when GPSD mode is selected.
+- Produces: the plugin builds a `GpsdFollower` and passes it to `PositionResolver`; builds `KeyResolver(settings, System::getenv)` and gives it to the panel; `Hooks.gpsdChanged` calls `follower.sync()`; `stop()` closes the follower. The 60-second log line gains the gpsd status text when GPSD mode is selected and never mentions a key.
 
-- [ ] **Step 1: Wire it** as above. The status line must not print any key value or the vault contents.
+- [ ] **Step 1: Wire it** as above.
 - [ ] **Step 2: Build and guard**: `cd takx && ./build.sh test && ./build.sh jar && ./check-api.sh`. Expected: tests pass, jar built, `ok: all 30 TAKX calls`.
-- [ ] **Step 3: README**: document the gpsd source, the key order, the keys-file default and format, "Remember" and where it stores, redaction, and that no feed uses the keys until slice 3; update "Known limits".
-- [ ] **Step 4: Scan and commit**: `python3 feeds/scripts/check_no_secrets.py` passes; commit `takx plugin: wire gpsd and keys, document`.
+- [ ] **Step 3: README**: document the gpsd source, that keys come from the environment (start TAKX from a shell that has them) or the keys file (default and format), the per-user nature of both, redaction, and that no feed uses the keys until slice 3; update "Known limits".
+- [ ] **Step 4: Scan and commit**: `python3 feeds/scripts/check_no_secrets.py` passes; commit `takx plugin: wire gpsd and keys status, document`.
 
-### Task 8: live acceptance
+### Task 8: live acceptance (everything above)
 
 **Files:** none (results go in `takx/README.md` under **Acceptance**).
 
-- [ ] **Step 1: Install the jar** (permission to copy only `plugin.tak-feeds-*.jar` into `/opt/TAKX-CIV/plugins` was given for slice 1; ask again for slice 2), start TAKX with a dummy `TOMTOM_API_KEY=test-key-123456` in its environment, never a real key.
-- [ ] **Step 2: Checklist with the user**, each pass or fail with a note: choose **gpsd** with the test server's host and port and the position follows it, the status says fix; a wrong port shows unreachable and falls back to the pin; switching back to client location stops gpsd (server sees one client fewer); the API keys section shows TomTom as `environment`, typing a custom value turns it `custom`, **Clear** returns it to `environment`, "custom only" turns the others `missing`; a custom key is gone after a TAKX restart unless "Remember" is ticked, and with "Remember" it is back and `ls -l ~/.tak-feeds/custom-keys` shows `-rw-------`; `grep` of `takx.log` and the saved settings for the dummy value finds nothing; no stack traces.
+- [ ] **Step 1: Install the jar** (permission to copy only `plugin.tak-feeds-*.jar` into `/opt/TAKX-CIV/plugins` was given for slice 1; ask again for slice 2). Start TAKX with a dummy `TOMTOM_API_KEY=test-key-123456` in its environment, never a real key.
+- [ ] **Step 2: Checklist with the user**, each pass or fail with a note: choose **gpsd** with the test server's host and port and the position follows it, the status says fix; a wrong port shows unreachable and falls back to the pin; switching back to client location stops gpsd (server sees one client fewer); the keys section shows TomTom as `environment` and the others as `missing`; pointing the keys file at a temp file holding dummy values turns them `keys file`; `grep` of `takx.log` and the saved settings for the dummy value finds nothing; no stack traces.
 - [ ] **Step 3: Commit** results `takx: slice 2 acceptance results`; open a PR (do not merge).
+
+### Task 9 (last): custom keys typed in the panel, and Remember
+
+Done only after Task 8 is accepted. Environment and keys file already cover the need; this adds an override for a user who cannot set the environment.
+
+**Files:**
+- Create: `KeyVault.java`; Modify: `KeyResolver.java`, `Settings.java`, `FeedsPanel.java`, `TakFeedsPlugin.java`, `takx/README.md`
+- Test: `KeyVaultTest.java`, additions to `KeyResolverTest`, `SettingsTest`, `FeedsPanelTest`
+
+**Interfaces:**
+- Consumes: Tasks 3, 4 and 6.
+- Produces: `KeyResolver.Source.CUSTOM` (first in order); `void setCustom(String name, String value)` (trims; blank clears; a value containing a line break throws `IllegalArgumentException` without echoing it; unknown name throws), `void clearCustom(String name)`, `Map<String,String> customValues()` (a copy, for the vault only). `Settings.customKeysOnly()` (default false, only the custom value counts) and `Settings.rememberKeys()` (default false), both in JSON, never a value. `KeyVault(Path file)`: `save(Map<String,String>)`, `Map<String,String> load()` (known names only, missing file gives an empty map), `delete()`; folder `rwx------`, file `rw-------`, never wider even briefly (create with the permissions, write a temp file, move it into place; best effort on Windows). Panel: a masked `JPasswordField` and **Clear** per key, checkboxes "Use my custom keys instead of the environment" and "Remember custom keys on this computer"; `Hooks.keysChanged`. The plugin vault path is `~/.tak-feeds/custom-keys` of the running user.
+
+- [ ] **Step 1: Write the failing tests.** Order custom, environment, file; `customKeysOnly` ignores the other two; `"a\nb"` rejected with a message not containing `a`; whitespace trimmed; vault round trip, `rw-------` and `rwx------` on POSIX, atomic replace, `delete()`, foreign lines ignored; typing a value and pressing Enter in the panel sets it, empties the field and shows `custom`; **Clear** restores the previous source; ticking Remember saves, unticking deletes the file; `restore()` loads the vault when Remember is on; no panel text, `toJson()` or `toString()` contains the value.
+- [ ] **Step 2: Run to verify they fail**: `./build.sh test`. Expected: compile errors.
+- [ ] **Step 3: Implement** it; read the password as `char[]`, zero it and clear the field straight away.
+- [ ] **Step 4: Run to verify they pass**: `./build.sh test && ./build.sh jar && ./check-api.sh`. Expected: all pass.
+- [ ] **Step 5: Live check with the user** (dummy value only): custom beats environment; gone after restart unless Remember is ticked; with Remember it is back and `ls -l ~/.tak-feeds/custom-keys` shows `-rw-------`; the dummy value is absent from `takx.log` and the saved settings. Record under **Acceptance**, commit `takx plugin: custom keys and remember`, push the commits to the open slice 2 PR.
