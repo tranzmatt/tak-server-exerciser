@@ -1,0 +1,87 @@
+package io.github.tranzmatt.takfeeds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class JdkHttpSourceTest {
+    private HttpServer server;
+    private final AtomicReference<String> rawQuery = new AtomicReference<>();
+    private final AtomicReference<String> userAgent = new AtomicReference<>();
+    private String base;
+
+    @BeforeEach
+    void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/ok", ex -> {
+            rawQuery.set(ex.getRequestURI().getRawQuery());
+            userAgent.set(ex.getRequestHeaders().getFirst("User-Agent"));
+            byte[] body = "{\"hello\":\"wörld\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.createContext("/missing", ex -> {
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        server.createContext("/slow", ex -> {
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            ex.sendResponseHeaders(200, -1);
+            ex.close();
+        });
+        server.start();
+        base = "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    @Test
+    void returnsBodyAsUtf8AndSendsUserAgent() throws IOException {
+        JdkHttpSource http = new JdkHttpSource(Duration.ofSeconds(5), "tak-feeds-test/1");
+        assertEquals("{\"hello\":\"wörld\"}", http.get(base + "/ok", null));
+        assertEquals("tak-feeds-test/1", userAgent.get());
+    }
+
+    @Test
+    void encodesParamsInOrder() throws IOException {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("status", "open");
+        params.put("bbox", "-83.067,28.490");
+        params.put("q", "a b&c");
+        new JdkHttpSource(Duration.ofSeconds(5), "ua").get(base + "/ok", params);
+        assertEquals("status=open&bbox=-83.067%2C28.490&q=a+b%26c", rawQuery.get());
+    }
+
+    @Test
+    void nonSuccessStatusIsAnIoExceptionNamingTheStatus() {
+        IOException e = assertThrows(IOException.class,
+                () -> new JdkHttpSource(Duration.ofSeconds(5), "ua").get(base + "/missing", null));
+        assertTrue(e.getMessage().contains("404"), e.getMessage());
+    }
+
+    @Test
+    void timesOutInsteadOfHanging() {
+        assertThrows(IOException.class, () -> new JdkHttpSource(Duration.ofMillis(300), "ua").get(base + "/slow", null));
+    }
+}

@@ -32,4 +32,20 @@ class FmtTest {
         assertEquals("2026-01-01T00:00:00.999Z", Fmt.iso(Instant.parse("2026-01-01T00:00:00.999999Z")));
         assertEquals("2026-01-01T00:00:00.000Z", Fmt.iso(Instant.parse("2026-01-01T00:00:00Z")));
     }
+
+    @Test
+    void pyReprMatchesPythonFloatRepr() {
+        assertEquals("1560.0", Fmt.pyRepr(1560.0));
+        assertEquals("15600000.0", Fmt.pyRepr(15600000.0));
+        assertEquals("0.5", Fmt.pyRepr(0.5));
+        assertEquals("100.0", Fmt.pyRepr(100.0));
+        assertEquals("123.456", Fmt.pyRepr(123.456));
+        assertEquals("0.0001", Fmt.pyRepr(0.0001));
+        assertEquals("1e-05", Fmt.pyRepr(1e-5));
+        assertEquals("1e+16", Fmt.pyRepr(1e16));
+        assertEquals("1.5e+16", Fmt.pyRepr(1.5e16));
+        assertEquals("9999999999999998.0", Fmt.pyRepr(9999999999999998.0));
+        assertEquals("-0.0", Fmt.pyRepr(-0.0));
+        assertEquals("-2.5", Fmt.pyRepr(-2.5));
+    }
 }

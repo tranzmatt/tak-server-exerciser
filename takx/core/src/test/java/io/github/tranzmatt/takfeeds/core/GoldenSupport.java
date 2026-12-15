@@ -24,6 +24,16 @@ final class GoldenSupport {
         }
     }
 
+    /** A saved API response from the Python tool's test fixtures (directory given by -Dfixtures.dir). */
+    static String fixture(String name) {
+        try {
+            return java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("fixtures.dir")).resolve(name),
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Lines of a golden file (one event per line). */
     static List<String> goldenLines(String name) {
         String text = resource("golden/" + name);
