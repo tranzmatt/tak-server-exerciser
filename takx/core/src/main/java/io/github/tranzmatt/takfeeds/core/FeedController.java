@@ -222,6 +222,18 @@ public final class FeedController {
         }
     }
 
+    /**
+     * Polls just this feed now, for example because its key changed. Does nothing when the controller is stopped,
+     * the name is unknown or the feed is switched off. A poll already under way runs once more when it returns.
+     */
+    public void pollFeed(String feedName) {
+        FeedState fs = feeds.get(feedName);
+        if (!running || fs == null || !fs.enabled) {
+            return;
+        }
+        triggerPoll(fs);
+    }
+
     public Map<String, FeedStatus> status() {
         synchronized (statusLock) {
             return Collections.unmodifiableMap(new LinkedHashMap<>(statuses));

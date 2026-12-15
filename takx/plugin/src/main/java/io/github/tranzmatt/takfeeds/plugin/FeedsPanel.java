@@ -17,8 +17,10 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -461,10 +463,29 @@ final class FeedsPanel extends JPanel {
         return keyClearButtons.get(key);
     }
 
-    private void keysChanged() {
+    private void keysChanged(String keyName) {
         if (hooks.keysChanged() != null) {
             off(hooks.keysChanged());
         }
+        pollFeedsUsing(keyName);
+    }
+
+    /** Polls the feeds that use this key (every keyed feed when {@code keyName} is null) so they notice it at once. */
+    private void pollFeedsUsing(String keyName) {
+        List<String> names = new ArrayList<>(rows.keySet());
+        off(() -> {
+            for (String feed : names) {
+                String needs;
+                try {
+                    needs = Feeds.requiredKey(feed);
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                if (needs != null && (keyName == null || keyName.equals(needs))) {
+                    controller.pollFeed(feed);
+                }
+            }
+        });
     }
 
     /** Takes the typed key out of the field at once and gives it to the resolver. Blank does nothing. */
@@ -493,7 +514,7 @@ final class FeedsPanel extends JPanel {
             field.setText(keys.customValues().getOrDefault(name, ""));
         }
         refreshKeys();
-        keysChanged();
+        keysChanged(name);
     }
 
     /** Fills the boxes with the typed keys (and shows their characters), or empties and masks them again. */
@@ -512,17 +533,23 @@ final class FeedsPanel extends JPanel {
         keyMessage.setText(" ");
         keys.clearCustom(name);
         refreshKeys();
-        keysChanged();
+        keysChanged(name);
     }
 
     private void keyOptionsChanged() {
         if (loading) {
             return;
         }
+        boolean customOnlyChanged = settings.customKeysOnly() != customOnlyBox.isSelected();
         settings.setCustomKeysOnly(customOnlyBox.isSelected());
         settings.setRememberKeys(rememberBox.isSelected());
         refreshKeys();
-        keysChanged();
+        if (hooks.keysChanged() != null) {
+            off(hooks.keysChanged());
+        }
+        if (customOnlyChanged) { // only this changes which key a feed sees; "remember" does not
+            pollFeedsUsing(null);
+        }
     }
 
     /** What the row for {@code key} says, for example {@code TomTom: environment}. Never the key itself. */
@@ -557,6 +584,7 @@ final class FeedsPanel extends JPanel {
             return;
         }
         refreshKeys();
+        pollFeedsUsing(null);
     }
 
     private void refreshLive() {

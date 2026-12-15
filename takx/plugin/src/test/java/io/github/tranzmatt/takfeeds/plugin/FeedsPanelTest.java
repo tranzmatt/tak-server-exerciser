@@ -71,6 +71,7 @@ class FeedsPanelTest {
         private final String name;
         private final String keyName;
         private final java.util.function.Supplier<KeyLookup> lookup;
+        final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
 
         KeyedFeed(String name, String keyName, java.util.function.Supplier<KeyLookup> lookup) {
             this.name = name;
@@ -100,11 +101,14 @@ class FeedsPanelTest {
 
         @Override
         public List<CotEvent> fetch(List<Area> areas) {
+            calls.incrementAndGet();
             return List.of();
         }
     }
 
     private Settings settings;
+    private KeyedFeed traffic;
+    private KeyedFeed firms;
     private CountingFeed adsb;
     private CountingFeed eonet;
     private FeedController controller;
@@ -128,8 +132,8 @@ class FeedsPanelTest {
         adsb = new CountingFeed("adsb");
         eonet = new CountingFeed("eonet");
         position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), Optional::empty, m -> { });
-        controller = new FeedController(List.of(adsb, eonet, new KeyedFeed("traffic", "TOMTOM_API_KEY", () -> keys),
-                new KeyedFeed("firms", "FIRMS_MAP_KEY", () -> keys)), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
+        controller = new FeedController(List.of(adsb, eonet, traffic = new KeyedFeed("traffic", "TOMTOM_API_KEY", () -> keys),
+                firms = new KeyedFeed("firms", "FIRMS_MAP_KEY", () -> keys)), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
         keys = new KeyResolver(settings, env::get);
@@ -621,6 +625,48 @@ class FeedsPanelTest {
         edt(() -> assertTrue(!panel.feedBox("firms").isEnabled(), "FIRMS still has no key"));
         env.put("FIRMS_MAP_KEY", ENV_VALUE); // found in the environment: the next refresh picks it up
         await(() -> panel.feedBox("firms").isEnabled() && panel.noteText("firms").isBlank(), "firms switchable once found");
+    }
+
+    /** Both keyed feeds working (keys in the environment), ticked, and polled once; then the poll counts are 1 and 1. */
+    private void keyedFeedsRunning() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        env.put("FIRMS_MAP_KEY", ENV_VALUE);
+        controller.setFeedEnabled("traffic", true);
+        controller.setFeedEnabled("firms", true);
+        controller.start();
+        await(() -> traffic.calls.get() == 1 && firms.calls.get() == 1, "one first poll each");
+    }
+
+    @Test
+    void applyingATypedKeyPollsOnlyTheFeedThatUsesIt() throws Exception {
+        keyedFeedsRunning();
+        applyTyped("TOMTOM_API_KEY");
+        await(() -> traffic.calls.get() == 2, "traffic polled again with the new key");
+        Thread.sleep(300);
+        assertEquals(1, firms.calls.get(), "firms does not use that key");
+    }
+
+    @Test
+    void clearingATypedKeyPollsTheFeedAgain() throws Exception {
+        keyedFeedsRunning();
+        applyTyped("FIRMS_MAP_KEY");
+        await(() -> firms.calls.get() == 2, "polled after apply");
+        edt(() -> panel.clearKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> firms.calls.get() == 3, "polled after clear");
+        assertEquals(1, traffic.calls.get());
+    }
+
+    @Test
+    void switchingToCustomKeysOnlyPollsEveryKeyedFeed() throws Exception {
+        keyedFeedsRunning();
+        applyTyped("TOMTOM_API_KEY");
+        applyTyped("FIRMS_MAP_KEY");
+        await(() -> traffic.calls.get() == 2 && firms.calls.get() == 2, "one poll each for the typed keys");
+        edt(() -> panel.customOnlyBox.doClick()); // typed keys stay valid, so the feeds can fetch
+        await(() -> traffic.calls.get() == 3 && firms.calls.get() == 3, "both keyed feeds polled again");
+        edt(() -> panel.rememberBox.doClick()); // remembering changes no key
+        Thread.sleep(300);
+        assertEquals(3, traffic.calls.get());
     }
 
     @Test
