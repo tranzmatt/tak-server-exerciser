@@ -1,0 +1,343 @@
+package io.github.tranzmatt.takfeeds.plugin;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.tranzmatt.takfeeds.core.Area;
+import io.github.tranzmatt.takfeeds.core.ControllerOptions;
+import io.github.tranzmatt.takfeeds.core.CotEvent;
+import io.github.tranzmatt.takfeeds.core.CotSink;
+import io.github.tranzmatt.takfeeds.core.Feed;
+import io.github.tranzmatt.takfeeds.core.FeedController;
+import io.github.tranzmatt.takfeeds.core.FeedStatus;
+import io.github.tranzmatt.takfeeds.core.Fix;
+import io.github.tranzmatt.takfeeds.core.PositionMode;
+import io.github.tranzmatt.takfeeds.core.PositionResolver;
+import io.github.tranzmatt.takfeeds.core.Settings;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import javax.swing.SwingUtilities;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(60)
+class FeedsPanelTest {
+    private static final class CountingFeed implements Feed {
+        final String name;
+        final AtomicInteger calls = new AtomicInteger();
+
+        CountingFeed(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public Duration defaultInterval() {
+            return Duration.ofSeconds(60);
+        }
+
+        @Override
+        public String description() {
+            return name;
+        }
+
+        @Override
+        public List<CotEvent> fetch(List<Area> areas) {
+            calls.incrementAndGet();
+            return List.of();
+        }
+    }
+
+    private Settings settings;
+    private CountingFeed adsb;
+    private CountingFeed eonet;
+    private FeedController controller;
+    private PositionResolver position;
+    private FeedsPanel panel;
+    private final List<String> changes = new CopyOnWriteArrayList<>();
+    private final List<String> picks = new CopyOnWriteArrayList<>();
+
+    @BeforeEach
+    void build() throws Exception {
+        settings = new Settings();
+        adsb = new CountingFeed("adsb");
+        eonet = new CountingFeed("eonet");
+        position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), m -> { });
+        controller = new FeedController(List.of(adsb, eonet), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
+        controller.addSink(sink("local"));
+        controller.addSink(sink("server"));
+        SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position,
+                new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"))));
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        controller.stop();
+        SwingUtilities.invokeAndWait(() -> panel.dispose());
+    }
+
+    private static CotSink sink(String name) {
+        return new CotSink() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public void send(String xml) {
+            }
+        };
+    }
+
+    private static void edt(Runnable r) throws Exception {
+        SwingUtilities.invokeAndWait(r);
+    }
+
+    private static void await(BooleanSupplier cond, String what) throws Exception {
+        long end = System.nanoTime() + 8_000_000_000L;
+        while (!cond.getAsBoolean()) {
+            if (System.nanoTime() > end) {
+                throw new AssertionError("timed out waiting for " + what);
+            }
+            Thread.sleep(10);
+        }
+    }
+
+    /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
+    @Test
+    void everyRowFitsANarrowDockedPanel() throws Exception {
+        int[] widest = {0};
+        String[] offender = {""};
+        edt(() -> scanRows(panel, widest, offender));
+        assertTrue(widest[0] <= 300, "row too wide for a docked panel: " + widest[0] + "px: " + offender[0]);
+    }
+
+    private static void scanRows(java.awt.Container c, int[] widest, String[] offender) {
+        for (java.awt.Component k : c.getComponents()) {
+            if (k instanceof javax.swing.JPanel jp && jp.getLayout() instanceof java.awt.FlowLayout) {
+                int w = jp.getPreferredSize().width;
+                if (w > widest[0]) {
+                    widest[0] = w;
+                    StringBuilder b = new StringBuilder();
+                    for (java.awt.Component x : jp.getComponents()) {
+                        b.append(x.getClass().getSimpleName()).append(' ');
+                    }
+                    offender[0] = b.toString();
+                }
+            }
+            if (k instanceof java.awt.Container sub) {
+                scanRows(sub, widest, offender);
+            }
+        }
+    }
+
+    @Test
+    void startsFromTheSettings() throws Exception {
+        Settings custom = new Settings();
+        custom.setLocalOutput(false);
+        custom.setMode(PositionMode.PINNED);
+        custom.setPin(10.5, -20.25);
+        custom.setRadiusKm(40);
+        custom.setEnabledFeeds(List.of("eonet"));
+        FeedsPanel[] p = new FeedsPanel[1];
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new FeedsPanel.Hooks(null, null, null)));
+        assertFalse(p[0].showLocal.isSelected());
+        assertTrue(p[0].sendServer.isSelected());
+        assertTrue(p[0].pinnedMode.isSelected());
+        assertEquals("10.500000", p[0].latField.getText());
+        assertEquals("-20.250000", p[0].lonField.getText());
+        assertEquals(40.0, ((Number) p[0].radius.getValue()).doubleValue());
+        assertFalse(p[0].feedBox("adsb").isSelected());
+        assertTrue(p[0].feedBox("eonet").isSelected());
+        assertFalse(p[0].pickButton.isEnabled(), "no picker supplied, so the button is off");
+        edt(p[0]::dispose);
+    }
+
+    @Test
+    void outputCheckboxesChangeSettings() throws Exception {
+        edt(() -> panel.showLocal.doClick());
+        edt(() -> panel.sendServer.doClick());
+        assertFalse(settings.localOutput());
+        assertFalse(settings.serverOutput());
+        edt(() -> panel.showLocal.doClick());
+        assertTrue(settings.localOutput());
+    }
+
+    @Test
+    void startStopButtonRunsTheController() throws Exception {
+        assertEquals("Start", panel.startStop.getText());
+        edt(() -> panel.startStop.doClick());
+        await(controller::running, "controller running");
+        await(() -> "Stop".equals(panel.startStop.getText()), "button says Stop");
+        await(() -> adsb.calls.get() >= 1, "first poll");
+        edt(() -> panel.startStop.doClick());
+        await(() -> !controller.running(), "controller stopped");
+        await(() -> "Start".equals(panel.startStop.getText()), "button says Start");
+    }
+
+    @Test
+    void invalidCoordinatesTurnRedAndAreNotApplied() throws Exception {
+        edt(() -> {
+            panel.latField.setText("91");
+            panel.lonField.setText("10");
+            panel.latField.postActionEvent();
+        });
+        assertNull(settings.pinLat(), "an invalid pin is not applied");
+        assertEquals(FeedsPanel.INVALID_COLOR, panel.latField.getBackground());
+        edt(() -> {
+            panel.latField.setText("27.5");
+            panel.latField.postActionEvent();
+        });
+        assertEquals(27.5, settings.pinLat());
+        assertNotEquals(FeedsPanel.INVALID_COLOR, panel.latField.getBackground());
+    }
+
+    @Test
+    void validPinIsAppliedAndAreaIsRefreshed() throws Exception {
+        controller.start();
+        await(() -> adsb.calls.get() >= 1, "first poll");
+        int before = adsb.calls.get();
+        edt(() -> {
+            panel.latField.setText("28.5");
+            panel.lonField.setText("-81.5");
+            panel.pinnedMode.doClick();
+            panel.lonField.postActionEvent();
+        });
+        assertEquals(PositionMode.PINNED, settings.mode());
+        assertEquals(28.5, settings.pinLat());
+        assertEquals(-81.5, settings.pinLon());
+        await(() -> adsb.calls.get() > before, "a new poll for the new place");
+    }
+
+    @Test
+    void changingRadiusUpdatesSettingsAndPolls() throws Exception {
+        controller.start();
+        await(() -> adsb.calls.get() >= 1, "first poll");
+        int before = adsb.calls.get();
+        edt(() -> panel.radius.setValue(75));
+        assertEquals(75.0, settings.radiusKm());
+        await(() -> adsb.calls.get() > before, "poll after radius change");
+    }
+
+    @Test
+    void setPinFromThePickerSelectsPinnedSpot() throws Exception {
+        panel.setPin(27.123456789, -82.987654321);
+        await(() -> settings.mode() == PositionMode.PINNED, "pinned mode");
+        edt(() -> { });
+        assertEquals(27.123456789, settings.pinLat(), 1e-9);
+        assertEquals("27.123457", panel.latField.getText());
+        assertEquals("-82.987654", panel.lonField.getText());
+        assertTrue(panel.pinnedMode.isSelected());
+    }
+
+    @Test
+    void clearRemovesThePinAndFallsBackToTheClient() throws Exception {
+        panel.setPin(27.0, -82.0);
+        await(() -> settings.pinLat() != null, "pin set");
+        edt(() -> panel.clearButton.doClick());
+        assertNull(settings.pinLat());
+        assertEquals(PositionMode.CLIENT, settings.mode());
+        assertEquals("", panel.latField.getText());
+        assertTrue(panel.clientMode.isSelected());
+        await(() -> !changes.isEmpty(), "the plugin was told the pin changed");
+    }
+
+    @Test
+    void pickOnMapCallsTheCallbackAndThenBecomesCancel() throws Exception {
+        edt(() -> panel.pickButton.doClick());
+        assertEquals(List.of("pick"), picks);
+        edt(() -> panel.setPicking(true));
+        assertEquals("Cancel pick", panel.pickButton.getText());
+        assertTrue(panel.positionLine.getText().startsWith("Click the map"), panel.positionLine.getText());
+        edt(() -> panel.pickButton.doClick());
+        assertEquals(List.of("pick", "cancel"), picks);
+        edt(() -> panel.setPicking(false));
+        assertEquals("Pick on map", panel.pickButton.getText());
+        assertTrue(panel.positionLine.getText().startsWith("Client location"), panel.positionLine.getText());
+    }
+
+    @Test
+    void thePluginHearsAboutEveryPinRadiusAndModeChange() throws Exception {
+        int n0 = changes.size();
+        edt(() -> panel.radius.setValue(80));
+        await(() -> changes.size() > n0, "radius change reported");
+        int n1 = changes.size();
+        edt(() -> panel.pinnedMode.doClick());
+        await(() -> changes.size() > n1, "mode change reported");
+        int n2 = changes.size();
+        panel.setPin(27, -82);
+        await(() -> changes.size() > n2, "pin change reported");
+    }
+
+    @Test
+    void feedCheckboxDisablesTheFeedAndRemembersIt() throws Exception {
+        edt(() -> panel.feedBox("adsb").doClick());
+        assertFalse(settings.enabledFeeds().contains("adsb"));
+        await(() -> controller.status().get("adsb").state() == FeedStatus.State.DISABLED, "feed disabled");
+        edt(() -> panel.feedBox("adsb").doClick());
+        assertTrue(settings.enabledFeeds().contains("adsb"));
+    }
+
+    @Test
+    void statusRowsFollowTheController() throws Exception {
+        controller.start();
+        await(() -> adsb.calls.get() >= 1, "first poll");
+        await(() -> panel.stateText("adsb").contains("ok"), "state shown: " + panel.stateText("adsb"));
+        edt(() -> panel.feedBox("eonet").doClick());
+        await(() -> panel.stateText("eonet").contains("off"), "disabled shown: " + panel.stateText("eonet"));
+    }
+
+    @Test
+    void positionLineDescribesTheSource() throws Exception {
+        edt(panel::refreshPosition);
+        assertTrue(panel.positionLine.getText().startsWith("Client location 27.95, -82.46"), panel.positionLine.getText());
+    }
+
+    @Test
+    void reloadingSettingsUpdatesTheControls() throws Exception {
+        Settings other = new Settings();
+        other.setLocalOutput(false);
+        other.setPin(1, 2);
+        other.setMode(PositionMode.PINNED);
+        settings.apply(other);
+        edt(panel::loadFromSettings);
+        assertFalse(panel.showLocal.isSelected());
+        assertTrue(panel.pinnedMode.isSelected());
+        assertEquals("1.000000", panel.latField.getText());
+    }
+
+    @Test
+    void disposeStopsItsThreads() throws Exception {
+        List<String> before = new ArrayList<>();
+        Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
+        FeedsPanel[] p = new FeedsPanel[1];
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new FeedsPanel.Hooks(null, null, null)));
+        edt(() -> p[0].startStop.doClick());
+        await(controller::running, "started by the second panel");
+        controller.stop();
+        edt(p[0]::dispose);
+        await(() -> Thread.getAllStackTraces().keySet().stream().filter(t -> t.isAlive() && t.getName().startsWith("tak-feeds-ui")).count()
+                <= before.size(), "no extra ui threads");
+    }
+}

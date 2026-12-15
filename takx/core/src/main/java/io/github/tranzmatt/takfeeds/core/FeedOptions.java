@@ -1,0 +1,20 @@
+package io.github.tranzmatt.takfeeds.core;
+
+import java.time.Duration;
+import java.util.Map;
+
+/** Per-feed tuning: how often to poll, how long a position stays on the map, and a cap on events per poll. */
+public record FeedOptions(Duration interval, double staleSeconds, int maxEntities) {
+    private static final Map<String, FeedOptions> DEFAULTS = Map.of(
+            "adsb", new FeedOptions(Duration.ofSeconds(15), 60, 500),
+            "eonet", new FeedOptions(Duration.ofSeconds(900), 21600, 500));
+
+    /** The defaults the Python tool uses for this feed. */
+    public static FeedOptions defaultsFor(String feedName) {
+        FeedOptions o = DEFAULTS.get(feedName);
+        if (o == null) {
+            throw new IllegalArgumentException("unknown feed: " + feedName);
+        }
+        return o;
+    }
+}

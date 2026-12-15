@@ -1,0 +1,1 @@
+https://eonet.gsfc.nasa.gov/api/v3/events?bbox=-83.067,28.490,-81.847,27.412&status=open

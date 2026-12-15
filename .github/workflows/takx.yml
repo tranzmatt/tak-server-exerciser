@@ -1,0 +1,45 @@
+name: takx
+
+# Tests the TAKX plugin's core (plain Java) and checks it still matches the Python tool byte for byte.
+# The TAKX adapter itself and takx/check-api.sh are NOT built here: they need a TAKX install, which CI does not have.
+on:
+  push:
+    branches: [main]
+    paths: ["takx/**", "feeds/python/src/**", "feeds/python/tests/fixtures/**", ".github/workflows/takx.yml"]
+  pull_request:
+    paths: ["takx/**", "feeds/python/src/**", "feeds/python/tests/fixtures/**", ".github/workflows/takx.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        java: ["17", "21"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Core and panel tests
+        run: ./build.sh test
+        working-directory: takx
+
+  golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Golden files match what the Python tool produces
+        run: |
+          python3 takx/tools/gen_golden.py
+          git diff --exit-code takx/core/src/test/resources/golden
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No keys, certificates or credentials committed
+        run: python3 feeds/scripts/check_no_secrets.py

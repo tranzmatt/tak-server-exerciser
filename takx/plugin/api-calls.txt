@@ -1,0 +1,32 @@
+# TAKX methods the adapter calls, one Class#method per line. Keep in step with plugin/src/main/java.
+# List the class that DECLARES each method (javap does not show inherited ones). check-api.sh fails if a TAKX build no longer has one of these.
+gov.tak.api.comms.commo.ICommonCommoManager#broadcastCoT
+gov.tak.api.cot.ICotEventReceiver#cotEventReceived
+gov.tak.api.cot.event.CotEvent#parse
+gov.tak.api.cot.event.CotEvent#isValid
+gov.tak.api.location.ILocationProviderManager#getCurrentLocation
+gov.tak.api.maps.coords.GeoPointMetaData#get
+gov.tak.api.maps.coords.GeoPoint#getLatitude
+gov.tak.api.maps.coords.GeoPoint#getLongitude
+gov.tak.api.comms.takserver.ITakServerConnectionManager#getTakServerConnections
+gov.tak.api.comms.takserver.ITakServerConnection#isConnected
+gov.tak.api.comms.takserver.ITakServerConnection#isEnabled
+gov.takx.api.ui.IUISpaceManager#addComponent
+gov.takx.api.ui.IUISpaceManager#removeComponent
+gov.takx.api.globe.IGlobeManager#getPrimaryGlobeDelegate
+gov.takx.api.globe.IGlobeDelegate#getWorldWindow
+gov.nasa.worldwind.WorldWindow#getInputHandler
+gov.nasa.worldwind.WorldWindow#getCurrentPosition
+gov.nasa.worldwind.event.InputHandler#addMouseListener
+gov.nasa.worldwind.event.InputHandler#removeMouseListener
+gov.nasa.worldwind.event.InputHandler#addKeyListener
+gov.nasa.worldwind.event.InputHandler#removeKeyListener
+gov.nasa.worldwind.geom.LatLon#getLatitude
+gov.nasa.worldwind.geom.LatLon#getLongitude
+gov.takx.api.plugin.app.AAppPlugin#store
+gov.takx.api.plugin.app.AAppPlugin#restore
+gov.takx.platform.ui.ComponentDescriptorBuilder#setTooltipText
+gov.takx.platform.ui.ComponentDescriptorBuilder#setIcon
+gov.takx.platform.ui.ComponentDescriptorBuilder#setComponentPosition
+gov.takx.platform.ui.ComponentDescriptorBuilder#build
+com.atakmap.commoncommo.CoTSendMethod#valueOf
