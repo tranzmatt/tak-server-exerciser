@@ -206,6 +206,19 @@ Dummy key values only. File checks compared names, permissions and lengths, neve
 | **Show typed keys** shows only the keys you typed (editable, stays filled after Apply) and hides them again when unticked | pass |
 | gpsd chosen, TAKX killed (not closed) and restarted: gpsd is still selected | pass (this failed before the plugin kept its own `~/.tak-feeds/settings.json`) |
 
+## Acceptance (slice 3: traffic and fires, TAKX-CIV 5.8.0, tested 2026-12-15)
+
+Checked live by running TAKX with the real keys in the environment and the keys file.
+
+- Keyed feeds start unticked. Their boxes are switchable when a key is found (TomTom: keys file, FIRMS and AISstream: environment) and grey with `needs TomTom key` / `needs FIRMS key` when it is not. Ticked, with a position and **Start**, traffic incidents appeared on the TAKX map; the log showed traffic sending hundreds of events per poll.
+- Fires polled cleanly. At the gpsd position (Tampa area) the count was 0 in December, which is a true empty answer, not an error. The user saw fire markers with a fire-active position.
+- A deliberately wrong FIRMS key typed in the custom box gave an error on the firms row and the error text did not contain the key. Clearing it brought the row back to ok.
+- Found live: a changed key only took effect at the feed's next poll (30 minutes for fires), so people had to stop and start the plugin. Fixed in this slice: **Apply**, **Clear**, the custom-keys-only box and the keys-file **Apply** now poll just the feeds that use that key (`FeedController.pollFeed`). Re-checked live: Apply shows the error within seconds, Clear clears it.
+- Ticked traffic and fires came back after a restart of TAKX.
+- The real TomTom, FIRMS and AISstream key values occur 0 times in `takx.log`, `~/.tak-feeds/settings.json` and the TAKX project data. No plugin stack traces in the log. `~/.tak-feeds` holds only `settings.json` (owner-only).
+
+Not checked: whether the traffic and fire markers show on a second TAK client through the server (the log shows `server` equal to `local` counts, so they were sent, but nobody looked at a reader); fire markers' stale expiry was not watched; the 10-minute-plus quota behaviour of TomTom over a full day.
+
 ## Known limits
 
 - Aircraft, natural events, traffic and fires so far. The weather and ship feeds are still to come.
