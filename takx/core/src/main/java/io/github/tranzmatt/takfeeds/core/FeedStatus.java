@@ -7,7 +7,7 @@ import java.time.Instant;
  * {@code NEEDS_KEY} it holds the reason the feed cannot run, which is not an error.
  */
 public record FeedStatus(State state, long eventsSent, String lastError, Instant lastPoll) {
-    public enum State { IDLE, WAITING_FOR_POSITION, POLLING, ERROR, DISABLED, NEEDS_KEY }
+    public enum State { IDLE, WAITING_FOR_POSITION, POLLING, ERROR, DISABLED, NEEDS_KEY, STREAMING }
 
     static FeedStatus initial() {
         return new FeedStatus(State.IDLE, 0, null, null);

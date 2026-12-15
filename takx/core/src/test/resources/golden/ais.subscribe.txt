@@ -1,0 +1,1 @@
+{"APIKey":"KEY-GOES-HERE","BoundingBoxes":[[[27.41161329500539,-83.06736070700855],[28.48958670499461,-81.84703929299145]]],"FilterMessageTypes":["PositionReport","StandardClassBPositionReport","ExtendedClassBPositionReport","ShipStaticData"]}

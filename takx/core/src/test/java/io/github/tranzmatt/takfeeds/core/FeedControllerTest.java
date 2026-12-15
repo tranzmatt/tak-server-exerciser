@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.tranzmatt.takfeeds.core.ControllerFixtures.FakeFeed;
+import io.github.tranzmatt.takfeeds.core.ControllerFixtures.FakeStreamFeed;
 import io.github.tranzmatt.takfeeds.core.ControllerFixtures.RecordingSink;
 import io.github.tranzmatt.takfeeds.core.FeedStatus.State;
 import java.io.IOException;
@@ -165,6 +166,175 @@ class FeedControllerTest {
         c.pollFeed("a");
         await(() -> c.status().get("a").lastError() == null && c.status().get("a").state() == State.IDLE, 3000, "the error clears");
     }
+
+    // ---- stream feeds -------------------------------------------------------------------------------------
+
+    private static final ControllerOptions FAST_BACKOFF =
+            new ControllerOptions(10_000, 5000, Duration.ofMillis(20), Duration.ofMillis(80));
+
+    private FeedController streaming(FakeStreamFeed f, Supplier<List<Area>> areas, RecordingSink... sinks) {
+        FeedController c = controller(List.of(f), areas, Map.of(), FAST_BACKOFF);
+        for (RecordingSink s : sinks) {
+            c.addSink(s);
+        }
+        return c;
+    }
+
+    @Test
+    void aStreamFeedRunsItsSessionOnStartAndShowsStreamingOnceConnected() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> c.status().get("s").state() == State.STREAMING, 3000, "streaming");
+        assertEquals(1, f.sessions.get());
+        assertNull(c.status().get("s").lastError());
+    }
+
+    @Test
+    void eventsEmittedByAStreamFeedReachTheSinksAndCountAsSent() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        f.body = (ctx, n) -> {
+            ctx.connected();
+            ctx.emit(List.of(ev("one"), ev("two")));
+            while (!ctx.stopped()) {
+                Thread.sleep(5);
+            }
+        };
+        RecordingSink sink = new RecordingSink("local");
+        FeedController c = streaming(f, () -> List.of(A1), sink);
+        c.start();
+        await(() -> sink.hasUid("one") && sink.hasUid("two"), 3000, "both events sent");
+        await(() -> c.status().get("s").eventsSent() == 2, 3000, "sent count");
+    }
+
+    @Test
+    void aBlockedStreamFeedShowsNeedsKeyAndStartsWhenTheKeyAppears() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        f.blocked = java.util.Optional.of("needs a test key");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> c.status().get("s").state() == State.NEEDS_KEY, 3000, "blocked");
+        assertEquals("needs a test key", c.status().get("s").lastError());
+        assertEquals(0, f.sessions.get());
+        f.blocked = java.util.Optional.empty();
+        await(() -> c.status().get("s").state() == State.STREAMING, 8000, "starts by itself");
+        assertNull(c.status().get("s").lastError());
+    }
+
+    @Test
+    void aStreamFeedWaitsForAPosition() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        AtomicReference<List<Area>> areas = new AtomicReference<>(List.of());
+        FeedController c = streaming(f, areas::get);
+        c.start();
+        await(() -> c.status().get("s").state() == State.WAITING_FOR_POSITION, 3000, "waiting");
+        assertEquals(0, f.sessions.get());
+        areas.set(List.of(A1));
+        await(() -> c.status().get("s").state() == State.STREAMING, 8000, "streams once there is a position");
+    }
+
+    @Test
+    void aFailingSessionShowsTheMaskedErrorAndReconnectsWithBackoff() {
+        String secret = "stream-" + "secret-123456";
+        Secrets.register(secret);
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        f.body = (ctx, n) -> {
+            throw new IOException("socket said no to " + secret);
+        };
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> f.sessions.get() >= 5, 5000, "five attempts");
+        FeedStatus st = c.status().get("s");
+        assertEquals(State.ERROR, st.state());
+        assertFalse(st.lastError().contains(secret), st.lastError());
+        assertTrue(st.lastError().contains("socket said no"), st.lastError());
+        List<Long> t = f.startedAtNanos;
+        long ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(t.get(1) - t.get(0));
+        assertTrue(ms >= 18, "first retry waits the start backoff, waited " + ms);
+        long gap = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(t.get(4) - t.get(3));
+        assertTrue(gap >= 70 && gap < 400, "later retries wait about the capped backoff, waited " + gap);
+    }
+
+    @Test
+    void backoffResetsAfterASessionThatConnected() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        f.body = (ctx, n) -> {
+            if (n % 2 == 1) {
+                throw new IOException("fails before connecting");
+            }
+            ctx.connected();
+            throw new IOException("drops after connecting");
+        };
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> f.sessions.get() >= 8, 5000, "eight attempts");
+        List<Long> t = f.startedAtNanos;
+        for (int i = 5; i < 8; i++) {
+            long gap = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(t.get(i) - t.get(i - 1));
+            assertTrue(gap < 75, "the wait never grows to the cap when sessions keep connecting, waited " + gap);
+        }
+    }
+
+    @Test
+    void disablingAStreamFeedEndsItsSessionAtOnce() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> c.status().get("s").state() == State.STREAMING, 3000, "streaming");
+        c.setFeedEnabled("s", false);
+        await(() -> f.concurrent.get() == 0 && threadsNamed("tak-feeds-stream") == 0, 2000, "session ended");
+        assertEquals(State.DISABLED, c.status().get("s").state());
+        int sessions = f.sessions.get();
+        c.setFeedEnabled("s", true);
+        await(() -> f.sessions.get() == sessions + 1 && c.status().get("s").state() == State.STREAMING, 3000, "runs again");
+    }
+
+    @Test
+    void pollFeedRestartsAStreamFeedSessionWithoutOverlap() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> c.status().get("s").state() == State.STREAMING, 3000, "streaming");
+        c.pollFeed("s");
+        await(() -> f.sessions.get() == 2 && c.status().get("s").state() == State.STREAMING, 3000, "second session");
+        assertEquals(1, f.maxConcurrent.get(), "never two connections at once");
+    }
+
+    @Test
+    void stoppingTheControllerEndsEveryStreamSession() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> c.status().get("s").state() == State.STREAMING, 3000, "streaming");
+        c.stop();
+        assertEquals(0, f.concurrent.get());
+        assertEquals(0, threadsNamed("tak-feeds-stream"));
+    }
+
+    @Test
+    void aStreamFeedIsNeverPolledByTheTimerOrByPollNow() throws Exception {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.start();
+        await(() -> c.status().get("s").state() == State.STREAMING, 3000, "streaming");
+        c.pollNow();
+        Thread.sleep(200);
+        assertEquals(0, f.fetches.get());
+        assertEquals(1, f.sessions.get(), "a new position does not restart the stream; the feed follows it itself");
+    }
+
+    @Test
+    void enablingAStreamFeedAfterStartStartsItsSession() {
+        FakeStreamFeed f = new FakeStreamFeed("s");
+        FeedController c = streaming(f, () -> List.of(A1));
+        c.setFeedEnabled("s", false);
+        c.start();
+        await(() -> c.status().get("s").state() == State.DISABLED, 3000, "disabled");
+        assertEquals(0, f.sessions.get());
+        c.setFeedEnabled("s", true);
+        await(() -> c.status().get("s").state() == State.STREAMING, 3000, "streaming after enabling");
+    }
+
 
     @Test
     void aFeedStartsByItselfWhenItsBlockerClears() {

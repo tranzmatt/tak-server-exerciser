@@ -63,3 +63,38 @@ http = StubTextHttp((FIXTURES / "firms.csv").read_text(encoding="utf-8"))
 events = FirmsFeed(http, {}).fetch([AREA])
 write_lines(GOLDEN / "firms.xml", [one_line(e.to_xml(NOW)) for e in events])
 write_lines(GOLDEN / "firms.requests.txt", http.requests)
+
+
+# AIS is a stream: feed recorded messages (with their clock) to the Python handler, and record what Python
+# would send to subscribe. The key is a placeholder built here.
+from tak_feeds.feeds.ais import AisFeed  # noqa: E402
+
+AIS_KEY = "golden-" + "aisstream-key"
+os.environ["AISSTREAM" + "_API_" + "KEY"] = AIS_KEY
+ais = AisFeed(None, {})
+ais_events = []
+for item in json.loads((FIXTURES / "ais.json").read_text(encoding="utf-8")):
+    ev = ais.handle(item["message"], now=item["now"])
+    if ev:
+        ais_events.append(ev)
+write_lines(GOLDEN / "ais.xml", [one_line(e.to_xml(NOW)) for e in ais_events])
+
+
+class CaptureWs:
+    def __init__(self):
+        self.sent = []
+
+    def send_text(self, text):
+        self.sent.append(text)
+
+
+ws = CaptureWs()
+AisFeed(None, {})._subscribe(ws, [AREA])
+def _without_key(text):
+    msg = json.loads(text)
+    assert msg["APIKey"] == AIS_KEY  # the key is only ever in this message; the golden file keeps a token instead
+    msg["APIKey"] = "KEY-GOES-HERE"
+    return json.dumps(msg, sort_keys=True, separators=(",", ":"))
+
+
+write_lines(GOLDEN / "ais.subscribe.txt", [_without_key(t) for t in ws.sent])

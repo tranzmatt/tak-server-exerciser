@@ -632,6 +632,7 @@ final class FeedsPanel extends JPanel {
                 case ERROR -> "error";
                 case DISABLED -> "off";
                 case NEEDS_KEY -> "needs key";
+                case STREAMING -> "streaming";
             });
             row.sent.setText(String.valueOf(s.eventsSent()));
             boolean error = s.lastError() != null && s.state() != FeedStatus.State.NEEDS_KEY;

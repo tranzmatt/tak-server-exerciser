@@ -159,10 +159,11 @@ class AisFeed(StreamFeed):
         length = (dim.get("A") or 0) + (dim.get("B") or 0)
         if length:
             parts.append(f"{length} m")
-        merchant = isinstance(stype, int) and 60 <= stype <= 89
         try:
+            # a-n-S-X-M draws as a ship in ATAK and TAKX; a-n-S-X and a-n-S-C-M are plain blocks. The ship type
+            # (tug, cargo, pleasure craft ...) is in the remarks.
             return CotEvent(
-                uid=f"exerciser-ais-{mmsi}", type="a-n-S-C-M" if merchant else "a-n-S-X",
+                uid=f"exerciser-ais-{mmsi}", type="a-n-S-X-M",
                 lat=float(lat), lon=float(lon), ce=30.0, how="m-g",
                 callsign=name or str(mmsi), remarks=" | ".join(parts), course=cog,
                 speed_ms=sog * KNOTS_TO_MS if sog is not None else None, stale_seconds=self.stale_seconds)

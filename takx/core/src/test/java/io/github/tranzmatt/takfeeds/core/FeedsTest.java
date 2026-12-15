@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class FeedsTest {
     @Test
     void namesListsTheImplementedFeeds() {
-        assertEquals(List.of("adsb", "eonet", "traffic", "firms"), Feeds.names());
+        assertEquals(List.of("adsb", "eonet", "traffic", "firms", "ais"), Feeds.names());
     }
 
     @Test
@@ -20,7 +20,24 @@ class FeedsTest {
         assertEquals(new FeedOptions(Duration.ofSeconds(900), 21600, 500), FeedOptions.defaultsFor("eonet"));
         assertEquals(new FeedOptions(Duration.ofSeconds(300), 900, 500), FeedOptions.defaultsFor("traffic"));
         assertEquals(new FeedOptions(Duration.ofSeconds(1800), 10800, 500), FeedOptions.defaultsFor("firms"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(60), 900, 500), FeedOptions.defaultsFor("ais"));
         assertThrows(IllegalArgumentException.class, () -> FeedOptions.defaultsFor("nope"));
+    }
+
+    @Test
+    void createBuildsTheAisStreamFeedOverTheGivenConnector() {
+        HttpSource none = (url, params) -> "{}";
+        WebSocketConnector sockets = (url, timeout) -> {
+            throw new java.io.IOException("offline");
+        };
+        Feed without = Feeds.create("ais", none, sockets, FeedOptions.defaultsFor("ais"), key -> java.util.Optional.empty());
+        assertInstanceOf(AisFeed.class, without);
+        assertInstanceOf(StreamFeed.class, without);
+        assertEquals(true, without.blocker().isPresent());
+        Feed with = Feeds.create("ais", none, sockets, FeedOptions.defaultsFor("ais"), key -> java.util.Optional.of("test-key-123456"));
+        assertEquals(true, with.blocker().isEmpty());
+        assertInstanceOf(AisFeed.class, Feeds.create("ais", none, FeedOptions.defaultsFor("ais"), key -> java.util.Optional.empty()));
+        assertInstanceOf(AdsbFeed.class, Feeds.create("adsb", none, sockets, FeedOptions.defaultsFor("adsb"), key -> java.util.Optional.empty()));
     }
 
     @Test
@@ -59,6 +76,7 @@ class FeedsTest {
     void requiredKeyMapsTrafficAndFiresAndNothingElse() {
         assertEquals("TOMTOM_API_KEY", Feeds.requiredKey("traffic"));
         assertEquals("FIRMS_MAP_KEY", Feeds.requiredKey("firms"));
+        assertEquals("AISSTREAM_API_KEY", Feeds.requiredKey("ais"));
         assertEquals(null, Feeds.requiredKey("adsb"));
         assertEquals(null, Feeds.requiredKey("eonet"));
         assertThrows(IllegalArgumentException.class, () -> Feeds.requiredKey("nope"));

@@ -1,0 +1,336 @@
+[
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000001,
+    "ShipName": "SEA TEST  ",
+    "latitude": 27.8,
+    "longitude": -82.6
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 12.3,
+     "Cog": 181.4,
+     "TrueHeading": 180,
+     "NavigationalStatus": 0,
+     "UserID": 367000001
+    }
+   }
+  }
+ },
+ {
+  "now": 101.0,
+  "message": {
+   "MessageType": "ShipStaticData",
+   "MetaData": {
+    "MMSI": 367000001,
+    "ShipName": "SEA TEST  "
+   },
+   "Message": {
+    "ShipStaticData": {
+     "UserID": 367000001,
+     "Name": "SEA TEST  ",
+     "Type": 70,
+     "CallSign": "WDK1234 ",
+     "ImoNumber": 9876543,
+     "Destination": "TAMPA ",
+     "Dimension": {
+      "A": 150,
+      "B": 30,
+      "C": 10,
+      "D": 12
+     }
+    }
+   }
+  }
+ },
+ {
+  "now": 105.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000001,
+    "ShipName": "",
+    "latitude": 27.81,
+    "longitude": -82.61
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 12.0,
+     "Cog": 181.0,
+     "NavigationalStatus": 0,
+     "UserID": 367000001
+    }
+   }
+  }
+ },
+ {
+  "now": 120.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000001,
+    "ShipName": "",
+    "latitude": 27.82,
+    "longitude": -82.62
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 0.0,
+     "Cog": 0.0,
+     "NavigationalStatus": 5,
+     "UserID": 367000001
+    }
+   }
+  }
+ },
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "StandardClassBPositionReport",
+   "MetaData": {
+    "MMSI": 338000002,
+    "ShipName": ""
+   },
+   "Message": {
+    "StandardClassBPositionReport": {
+     "Sog": 5.5,
+     "Cog": 91.2,
+     "TrueHeading": 511,
+     "Latitude": 27.7,
+     "Longitude": -82.5,
+     "UserID": 338000002
+    }
+   }
+  }
+ },
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "ExtendedClassBPositionReport",
+   "MetaData": {
+    "MMSI": 338000003,
+    "ShipName": "PLEASURE ONE",
+    "latitude": 27.6,
+    "longitude": -82.4
+   },
+   "Message": {
+    "ExtendedClassBPositionReport": {
+     "Sog": 102.3,
+     "Cog": 360.0,
+     "TrueHeading": 90,
+     "UserID": 338000003
+    }
+   }
+  }
+ },
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000004,
+    "ShipName": "",
+    "latitude": 91.0,
+    "longitude": 181.0
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 1.0,
+     "Cog": 1.0,
+     "UserID": 367000004
+    }
+   }
+  }
+ },
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": "abc"
+   },
+   "Message": {
+    "PositionReport": {
+     "UserID": "x",
+     "Latitude": 27.5,
+     "Longitude": -82.5
+    }
+   }
+  }
+ },
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "BaseStationReport",
+   "MetaData": {
+    "MMSI": 3669999
+   },
+   "Message": {
+    "BaseStationReport": {
+     "UserID": 3669999
+    }
+   }
+  }
+ },
+ {
+  "now": 100.5,
+  "message": {
+   "MessageType": "ShipStaticData",
+   "MetaData": {
+    "MMSI": 367000005,
+    "ShipName": ""
+   },
+   "Message": {
+    "ShipStaticData": {
+     "UserID": 367000005,
+     "Name": "",
+     "Type": 82,
+     "CallSign": "",
+     "Destination": "HOUSTON",
+     "Dimension": {
+      "A": 100,
+      "B": 0
+     }
+    }
+   }
+  }
+ },
+ {
+  "now": 130.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000005,
+    "ShipName": "TANKER ONE",
+    "latitude": 27.9,
+    "longitude": -82.7
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 8.0,
+     "Cog": 45.0,
+     "NavigationalStatus": 3,
+     "UserID": 367000005
+    }
+   }
+  }
+ },
+ {
+  "now": 100.5,
+  "message": {
+   "MessageType": "ShipStaticData",
+   "MetaData": {
+    "MMSI": 367000006,
+    "ShipName": "TUG BOB"
+   },
+   "Message": {
+    "ShipStaticData": {
+     "UserID": 367000006,
+     "Name": "TUG BOB",
+     "Type": 52
+    }
+   }
+  }
+ },
+ {
+  "now": 140.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000006,
+    "ShipName": "",
+    "latitude": 27.95,
+    "longitude": -82.75
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 3.25,
+     "Cog": 270.0,
+     "NavigationalStatus": 12,
+     "UserID": 367000006
+    }
+   }
+  }
+ },
+ {
+  "now": 100.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000007,
+    "ShipName": "HEADING ONLY",
+    "latitude": 28.0,
+    "longitude": -82.3
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": null,
+     "Cog": null,
+     "TrueHeading": 200,
+     "UserID": 367000007
+    }
+   }
+  }
+ },
+ {
+  "now": 100.5,
+  "message": {
+   "MessageType": "ShipStaticData",
+   "MetaData": {
+    "MMSI": 367000008,
+    "ShipName": "ODD TYPE"
+   },
+   "Message": {
+    "ShipStaticData": {
+     "UserID": 367000008,
+     "Name": "ODD TYPE",
+     "Type": 4,
+     "Destination": ""
+    }
+   }
+  }
+ },
+ {
+  "now": 150.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000008,
+    "ShipName": "",
+    "latitude": 28.1,
+    "longitude": -82.2
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 1.55,
+     "Cog": 10.0,
+     "NavigationalStatus": 1,
+     "UserID": 367000008
+    }
+   }
+  }
+ },
+ {
+  "now": 140.0,
+  "message": {
+   "MessageType": "PositionReport",
+   "MetaData": {
+    "MMSI": 367000001,
+    "ShipName": "",
+    "latitude": 27.83,
+    "longitude": -82.63
+   },
+   "Message": {
+    "PositionReport": {
+     "Sog": 11.1,
+     "Cog": 182.0,
+     "NavigationalStatus": 0,
+     "UserID": 367000001
+    }
+   }
+  }
+ }
+]

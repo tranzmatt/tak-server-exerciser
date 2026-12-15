@@ -238,7 +238,7 @@ class AisTests(unittest.TestCase):
             "Message": {"ShipStaticData": {"Type": 80, "Name": "BIG TANKER ", "Destination": "TAMPA ", "CallSign": "WXYZ",
                                            "ImoNumber": 123, "Dimension": {"A": 100, "B": 50}}}}))
         ev = f.handle(position(7, 27.8, -82.6, name=""), now=100.0)
-        self.assertEqual((ev.uid, ev.type, ev.callsign), ("exerciser-ais-7", "a-n-S-C-M", "BIG TANKER"))
+        self.assertEqual((ev.uid, ev.type, ev.callsign), ("exerciser-ais-7", "a-n-S-X-M", "BIG TANKER"))
         for part in ("MMSI 7", "tanker", "call WXYZ", "IMO 123", "under way (engine)", "10.0 kt", "to TAMPA", "150 m"):
             self.assertIn(part, ev.remarks)
         self.assertAlmostEqual(ev.speed_ms, 10 * 0.514444, places=2)
@@ -253,7 +253,7 @@ class AisTests(unittest.TestCase):
         self.assertIsNotNone(f.handle(position(1, 27.8, -82.6), now=20))
         ev = f.handle(position(2, 27.8, -82.6, sog=102.3, cog=360.0), now=0)         # "not available" speed/course
         self.assertIsNone(ev.speed_ms); self.assertIsNone(ev.course)
-        self.assertEqual(ev.type, "a-n-S-X")
+        self.assertEqual(ev.type, "a-n-S-X-M")
         self.assertIsNotNone(f.handle(position(3, 27.8, -82.6, kind="StandardClassBPositionReport"), now=0))
 
     def test_boxes_and_resubscribe_logic(self):

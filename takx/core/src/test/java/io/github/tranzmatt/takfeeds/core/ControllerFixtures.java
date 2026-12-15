@@ -92,6 +92,66 @@ final class ControllerFixtures {
         }
     }
 
+
+    /** A fake streaming feed: each session runs {@code body}; by default it connects and waits to be stopped. */
+    interface Session {
+        void run(StreamContext ctx, int session) throws Exception;
+    }
+
+    static final class FakeStreamFeed implements StreamFeed {
+        final AtomicInteger sessions = new AtomicInteger();
+        final AtomicInteger fetches = new AtomicInteger();
+        final AtomicInteger concurrent = new AtomicInteger();
+        final AtomicInteger maxConcurrent = new AtomicInteger();
+        final List<Long> startedAtNanos = new CopyOnWriteArrayList<>();
+        volatile java.util.Optional<String> blocked = java.util.Optional.empty();
+        volatile Session body = (ctx, n) -> {
+            ctx.connected();
+            while (!ctx.stopped()) {
+                Thread.sleep(5);
+            }
+        };
+        private final String name;
+
+        FakeStreamFeed(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public String description() {
+            return "fake stream " + name;
+        }
+
+        @Override
+        public java.util.Optional<String> blocker() {
+            return blocked;
+        }
+
+        @Override
+        public List<CotEvent> fetch(List<Area> areas) {
+            fetches.incrementAndGet();
+            return List.of();
+        }
+
+        @Override
+        public void session(StreamContext ctx) throws Exception {
+            int n = sessions.incrementAndGet();
+            startedAtNanos.add(System.nanoTime());
+            int now = concurrent.incrementAndGet();
+            maxConcurrent.accumulateAndGet(now, Math::max);
+            try {
+                body.run(ctx, n);
+            } finally {
+                concurrent.decrementAndGet();
+            }
+        }
+    }
+
     static final class RecordingSink implements CotSink {
         final List<String> sent = new CopyOnWriteArrayList<>();
         final List<Long> sentAtNanos = new CopyOnWriteArrayList<>();

@@ -213,8 +213,8 @@ class SettingsTest {
     @Test
     void aSavedChoiceOfKeyedFeedsIsKeptAndAnOldFileWithoutThemLeavesThemOff() {
         Settings s = new Settings();
-        s.setEnabledFeeds(java.util.Set.of("adsb", "traffic", "firms"));
-        assertEquals(java.util.Set.of("adsb", "traffic", "firms"), Settings.fromJson(s.toJson()).enabledFeeds());
+        s.setEnabledFeeds(java.util.Set.of("adsb", "traffic", "firms", "ais"));
+        assertEquals(java.util.Set.of("adsb", "traffic", "firms", "ais"), Settings.fromJson(s.toJson()).enabledFeeds());
         assertEquals(java.util.Set.of("adsb", "eonet"),
                 Settings.fromJson("{\"enabledFeeds\":[\"adsb\",\"eonet\"]}").enabledFeeds());
     }

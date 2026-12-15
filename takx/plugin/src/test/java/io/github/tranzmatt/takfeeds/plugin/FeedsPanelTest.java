@@ -106,7 +106,42 @@ class FeedsPanelTest {
         }
     }
 
+        /** A streaming feed that, like AIS, cannot run until its key is found and then holds a session open. */
+    private static final class KeyedStream implements io.github.tranzmatt.takfeeds.core.StreamFeed {
+        final java.util.concurrent.atomic.AtomicInteger sessions = new java.util.concurrent.atomic.AtomicInteger();
+        private final java.util.function.Supplier<KeyLookup> lookup;
+
+        KeyedStream(java.util.function.Supplier<KeyLookup> lookup) {
+            this.lookup = lookup;
+        }
+
+        @Override
+        public String name() {
+            return "ais";
+        }
+
+        @Override
+        public String description() {
+            return "ais";
+        }
+
+        @Override
+        public Optional<String> blocker() {
+            return lookup.get().get("AISSTREAM_API_KEY").isPresent() ? Optional.empty() : Optional.of("needs an AISstream key");
+        }
+
+        @Override
+        public void session(io.github.tranzmatt.takfeeds.core.StreamContext ctx) throws Exception {
+            sessions.incrementAndGet();
+            ctx.connected();
+            while (!ctx.stopped()) {
+                Thread.sleep(5);
+            }
+        }
+    }
+
     private Settings settings;
+    private KeyedStream ais;
     private KeyedFeed traffic;
     private KeyedFeed firms;
     private CountingFeed adsb;
@@ -133,7 +168,7 @@ class FeedsPanelTest {
         eonet = new CountingFeed("eonet");
         position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), Optional::empty, m -> { });
         controller = new FeedController(List.of(adsb, eonet, traffic = new KeyedFeed("traffic", "TOMTOM_API_KEY", () -> keys),
-                firms = new KeyedFeed("firms", "FIRMS_MAP_KEY", () -> keys)), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
+                firms = new KeyedFeed("firms", "FIRMS_MAP_KEY", () -> keys), ais = new KeyedStream(() -> keys)), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
         keys = new KeyResolver(settings, env::get);
@@ -667,6 +702,51 @@ class FeedsPanelTest {
         edt(() -> panel.rememberBox.doClick()); // remembering changes no key
         Thread.sleep(300);
         assertEquals(3, traffic.calls.get());
+    }
+
+    // ---- the ship stream ------------------------------------------------------------------------------------
+
+    @Test
+    void theShipFeedIsGreyedOutNamingTheAISstreamKeyUntilItIsFound() throws Exception {
+        edt(() -> {
+            assertTrue(!panel.feedBox("ais").isEnabled());
+            assertEquals("needs AISstream key", panel.noteText("ais"));
+        });
+        applyTyped("AISSTREAM_API_KEY");
+        await(() -> panel.feedBox("ais").isEnabled() && panel.noteText("ais").isBlank(), "switchable once the key is typed");
+    }
+
+    @Test
+    void aRunningShipStreamShowsAsStreaming() throws Exception {
+        env.put("AISSTREAM_API_KEY", ENV_VALUE);
+        controller.setFeedEnabled("ais", true);
+        settings.setEnabledFeeds(java.util.Set.of("adsb", "eonet", "ais"));
+        edt(() -> panel.loadFromSettings());
+        controller.start();
+        await(() -> panel.stateText("ais").equals("streaming"), "state shown: " + panel.stateText("ais"));
+    }
+
+    @Test
+    void applyingTheAisKeyRestartsOnlyTheShipStream() throws Exception {
+        env.put("AISSTREAM_API_KEY", ENV_VALUE);
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        controller.setFeedEnabled("ais", true);
+        controller.setFeedEnabled("traffic", true);
+        controller.start();
+        await(() -> ais.sessions.get() == 1 && traffic.calls.get() == 1, "the stream is up and traffic polled once");
+        applyTyped("AISSTREAM_API_KEY");
+        await(() -> ais.sessions.get() == 2, "the stream reconnected with the new key");
+        Thread.sleep(300);
+        assertEquals(1, traffic.calls.get(), "traffic does not use that key");
+    }
+
+    @Test
+    void tickingTheShipFeedEnablesItInTheControllerAndSavesTheChoice() throws Exception {
+        applyTyped("AISSTREAM_API_KEY");
+        await(() -> panel.feedBox("ais").isEnabled(), "enabled");
+        edt(() -> panel.feedBox("ais").doClick());
+        await(() -> settings.enabledFeeds().contains("ais"), "the choice saved");
+        await(() -> controller.status().get("ais").state() != FeedStatus.State.DISABLED, "the controller enabled it");
     }
 
     @Test
