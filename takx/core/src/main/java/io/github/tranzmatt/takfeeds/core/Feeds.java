@@ -10,7 +10,7 @@ public final class Feeds {
     /** Identifies this tool to the public data services it polls. */
     public static final String USER_AGENT = "tak-feeds-takx/0.1 (+https://github.com/tranzmatt/tak-server-exerciser)";
 
-    private static final List<String> NAMES = List.of("adsb", "eonet", "traffic", "firms");
+    private static final List<String> NAMES = List.of("adsb", "eonet", "traffic", "firms", "ais");
 
     private Feeds() {}
 
@@ -25,11 +25,17 @@ public final class Feeds {
 
     /** Builds a feed; keyed feeds ask {@code keys} at every poll, so a key found later is used without a restart. */
     public static Feed create(String name, HttpSource http, FeedOptions options, KeyLookup keys) {
+        return create(name, http, new JdkWebSocketConnector(), options, keys);
+    }
+
+    /** As above, with the connector the streaming feeds open their WebSockets through (tests pass a fake). */
+    public static Feed create(String name, HttpSource http, WebSocketConnector sockets, FeedOptions options, KeyLookup keys) {
         return switch (name) {
             case "adsb" -> new AdsbFeed(http, options);
             case "eonet" -> new EonetFeed(http, options);
             case "traffic" -> new TrafficFeed(http, options, keys);
             case "firms" -> new FirmsFeed(http, options, keys);
+            case "ais" -> new AisFeed(sockets, options, keys);
             default -> throw new IllegalArgumentException("unknown feed: " + name);
         };
     }
@@ -40,6 +46,7 @@ public final class Feeds {
             case "adsb", "eonet" -> null;
             case "traffic" -> TrafficFeed.KEY_NAME;
             case "firms" -> FirmsFeed.KEY_NAME;
+            case "ais" -> AisFeed.KEY_NAME;
             default -> throw new IllegalArgumentException("unknown feed: " + feedName);
         };
     }
