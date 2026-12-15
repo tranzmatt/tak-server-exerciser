@@ -15,7 +15,7 @@ import java.util.function.Function;
  * Reports where a key came from, never the key itself in any text form. A value returned by {@link #get} is registered with
  * {@link Secrets} so it is masked in logs and errors.
  */
-public final class KeyResolver {
+public final class KeyResolver implements KeyLookup {
     /** Where a key was found. */
     public enum Source { CUSTOM, ENVIRONMENT, FILE, MISSING }
 
@@ -35,6 +35,7 @@ public final class KeyResolver {
     }
 
     /** The key's value, or empty if it is in neither the environment nor the keys file. */
+    @Override
     public Optional<String> get(String name) {
         requireKnown(name);
         String typed = custom.get(name);

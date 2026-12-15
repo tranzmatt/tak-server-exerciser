@@ -1,0 +1,2 @@
+https://firms.modaps.eosdis.nasa.gov/api/area/csv/golden-firms-key/VIIRS_SNPP_NRT/-83.0674,27.4116,-81.8470,28.4896/1
+https://firms.modaps.eosdis.nasa.gov/api/area/csv/golden-firms-key/VIIRS_NOAA20_NRT/-83.0674,27.4116,-81.8470,28.4896/1

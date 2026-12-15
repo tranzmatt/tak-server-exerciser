@@ -1,0 +1,1 @@
+https://api.tomtom.com/traffic/services/5/incidentDetails?bbox=-82.86397,27.59128,-82.05043,28.30992&fields={incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code,iconCategory},startTime,endTime,from,to,length,delay,roadNumbers}}}&key=golden-tomtom-key&language=en-GB&timeValidityFilter=present

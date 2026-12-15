@@ -108,6 +108,102 @@ class FeedControllerTest {
     }
 
     @Test
+    void aBlockedFeedIsSkippedWithTheReasonAndNeverFetched() throws Exception {
+        FakeFeed f = new FakeFeed("f", SLOW, (a, n) -> List.of(ev("u")));
+        f.blocked = java.util.Optional.of("needs a test key");
+        RecordingSink sink = new RecordingSink("local");
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMinutes(15)), FAST_SEND);
+        c.addSink(sink);
+        c.start();
+        await(() -> c.status().get("f").state() == State.NEEDS_KEY, 3000, "the needs-key state");
+        assertEquals("needs a test key", c.status().get("f").lastError());
+        Thread.sleep(200);
+        assertEquals(0, f.calls.get(), "a blocked feed is never fetched");
+        assertTrue(sink.sent.isEmpty());
+    }
+
+    @Test
+    void pollFeedPollsOnlyThatFeedAtOnceEvenWithALongInterval() {
+        FakeFeed a = new FakeFeed("a", SLOW, (ar, n) -> List.of(ev("a" + n)));
+        FakeFeed b = new FakeFeed("b", SLOW, (ar, n) -> List.of(ev("b" + n)));
+        FeedController c = controller(List.of(a, b), () -> List.of(A1), Map.of("a", Duration.ofMinutes(15), "b", Duration.ofMinutes(15)), FAST_SEND);
+        c.addSink(new RecordingSink("local"));
+        c.start();
+        await(() -> a.calls.get() == 1 && b.calls.get() == 1, 3000, "one first poll each");
+        c.pollFeed("a");
+        await(() -> a.calls.get() == 2, 3000, "feed a polled again at once");
+        assertEquals(1, b.calls.get(), "feed b was left alone");
+    }
+
+    @Test
+    void pollFeedSkipsADisabledFeedAnUnknownNameAndAStoppedController() throws Exception {
+        FakeFeed a = new FakeFeed("a", SLOW, (ar, n) -> List.of(ev("a" + n)));
+        FeedController c = controller(List.of(a), () -> List.of(A1), Map.of("a", Duration.ofMinutes(15)), FAST_SEND);
+        c.addSink(new RecordingSink("local"));
+        c.pollFeed("a"); // not running
+        c.start();
+        await(() -> a.calls.get() == 1, 3000, "first poll");
+        c.pollFeed("nope"); // unknown: ignored
+        c.setFeedEnabled("a", false);
+        c.pollFeed("a"); // disabled
+        Thread.sleep(300);
+        assertEquals(1, a.calls.get());
+    }
+
+    @Test
+    void pollFeedClearsAnOldErrorWhenTheFeedNowWorks() {
+        FakeFeed a = new FakeFeed("a", SLOW, (ar, n) -> {
+            if (n == 1) {
+                throw new java.io.IOException("bad key");
+            }
+            return List.of(ev("ok"));
+        });
+        FeedController c = controller(List.of(a), () -> List.of(A1), Map.of("a", Duration.ofMinutes(15)), FAST_SEND);
+        c.addSink(new RecordingSink("local"));
+        c.start();
+        await(() -> c.status().get("a").lastError() != null, 3000, "the first poll fails");
+        c.pollFeed("a");
+        await(() -> c.status().get("a").lastError() == null && c.status().get("a").state() == State.IDLE, 3000, "the error clears");
+    }
+
+    @Test
+    void aFeedStartsByItselfWhenItsBlockerClears() {
+        FakeFeed f = new FakeFeed("f", SLOW, (a, n) -> List.of(ev("u")));
+        f.blocked = java.util.Optional.of("needs a test key");
+        RecordingSink sink = new RecordingSink("local");
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMinutes(15)), FAST_SEND);
+        c.addSink(sink);
+        c.start();
+        await(() -> c.status().get("f").state() == State.NEEDS_KEY, 3000, "blocked");
+        f.blocked = java.util.Optional.empty(); // the key appears; nobody calls pollNow
+        await(() -> sink.hasUid("u"), 8000, "the feed notices the key without waiting 15 minutes");
+        assertNull(c.status().get("f").lastError());
+        assertTrue(c.status().get("f").state() != State.NEEDS_KEY);
+    }
+
+    @Test
+    void aFeedThatBecomesBlockedAgainGoesBackToNeedsKeyWithoutAnError() {
+        FakeFeed f = new FakeFeed("f", Duration.ofMillis(50), (a, n) -> List.of(ev("u" + n)));
+        RecordingSink sink = new RecordingSink("local");
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMillis(50)), FAST_SEND);
+        c.addSink(sink);
+        java.util.List<State> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        c.addStatusListener(m -> seen.add(m.get("f").state()));
+        c.start();
+        await(() -> f.calls.get() >= 1, 3000, "a first fetch");
+        f.blocked = java.util.Optional.of("needs a test key");
+        await(() -> c.status().get("f").state() == State.NEEDS_KEY, 3000, "needs key again");
+        int calls = f.calls.get();
+        try {
+            Thread.sleep(300);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        assertTrue(f.calls.get() <= calls + 1, "no more fetches while blocked");
+        assertTrue(!seen.contains(State.ERROR), "never shown as an error: " + seen);
+    }
+
+    @Test
     void sendsToEveryEnabledAvailableSink() {
         FakeFeed f = new FakeFeed("f", SLOW, (a, n) -> List.of(ev("u1"), ev("u2")));
         RecordingSink a = new RecordingSink("local");

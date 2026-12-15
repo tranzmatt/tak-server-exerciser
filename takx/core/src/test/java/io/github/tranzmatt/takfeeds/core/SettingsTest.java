@@ -18,7 +18,7 @@ class SettingsTest {
         assertNull(s.pinLat());
         assertNull(s.pinLon());
         assertEquals(150.0, s.radiusKm());
-        assertEquals(Set.copyOf(Feeds.names()), s.enabledFeeds());
+        assertEquals(Set.of("adsb", "eonet"), s.enabledFeeds()); // keyless feeds only
         assertEquals(50.0, s.sendRate());
     }
 
@@ -64,7 +64,7 @@ class SettingsTest {
         assertEquals(false, s.serverOutput(), "valid keys beside bad ones still apply");
         assertEquals(150.0, s.radiusKm());
         assertEquals(PositionMode.CLIENT, s.mode());
-        assertEquals(Set.copyOf(Feeds.names()), s.enabledFeeds());
+        assertEquals(Set.of("adsb", "eonet"), s.enabledFeeds()); // keyless feeds only
         assertEquals(50.0, s.sendRate());
     }
 
@@ -133,7 +133,7 @@ class SettingsTest {
         assertTrue(parsed instanceof Map);
         String text = new Settings().toJson().toLowerCase();
         // "keysFile" is a path setting; what must never appear is a key name, a key value or a credential word
-        for (String forbidden : java.util.List.of("password", "secret", "token", "api_key", "map_key", "tomtom", "firms", "aisstream")) {
+        for (String forbidden : java.util.List.of("password", "secret", "token", "api_key", "map_key", "tomtom", "aisstream")) {
             assertTrue(!text.contains(forbidden), forbidden + " in " + text);
         }
     }
@@ -203,5 +203,19 @@ class SettingsTest {
         mine.apply(other);
         assertEquals("far.example", mine.gpsdHost());
         assertEquals(3000, mine.gpsdPort());
+    }
+
+    @Test
+    void aFreshInstallTicksOnlyTheFeedsThatNeedNoKey() {
+        assertEquals(java.util.Set.of("adsb", "eonet"), new Settings().enabledFeeds());
+    }
+
+    @Test
+    void aSavedChoiceOfKeyedFeedsIsKeptAndAnOldFileWithoutThemLeavesThemOff() {
+        Settings s = new Settings();
+        s.setEnabledFeeds(java.util.Set.of("adsb", "traffic", "firms"));
+        assertEquals(java.util.Set.of("adsb", "traffic", "firms"), Settings.fromJson(s.toJson()).enabledFeeds());
+        assertEquals(java.util.Set.of("adsb", "eonet"),
+                Settings.fromJson("{\"enabledFeeds\":[\"adsb\",\"eonet\"]}").enabledFeeds());
     }
 }

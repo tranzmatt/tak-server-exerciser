@@ -14,6 +14,7 @@ import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
 import io.github.tranzmatt.takfeeds.core.FeedStatus;
 import io.github.tranzmatt.takfeeds.core.Fix;
+import io.github.tranzmatt.takfeeds.core.KeyLookup;
 import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
@@ -65,7 +66,49 @@ class FeedsPanelTest {
         }
     }
 
+    /** A feed that, like the real keyed ones, cannot run until its key is found. */
+    private static final class KeyedFeed implements Feed {
+        private final String name;
+        private final String keyName;
+        private final java.util.function.Supplier<KeyLookup> lookup;
+        final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+
+        KeyedFeed(String name, String keyName, java.util.function.Supplier<KeyLookup> lookup) {
+            this.name = name;
+            this.keyName = keyName;
+            this.lookup = lookup;
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public Duration defaultInterval() {
+            return Duration.ofSeconds(60);
+        }
+
+        @Override
+        public String description() {
+            return name;
+        }
+
+        @Override
+        public Optional<String> blocker() {
+            return lookup.get().get(keyName).isPresent() ? Optional.empty() : Optional.of("needs a " + name + " key");
+        }
+
+        @Override
+        public List<CotEvent> fetch(List<Area> areas) {
+            calls.incrementAndGet();
+            return List.of();
+        }
+    }
+
     private Settings settings;
+    private KeyedFeed traffic;
+    private KeyedFeed firms;
     private CountingFeed adsb;
     private CountingFeed eonet;
     private FeedController controller;
@@ -89,7 +132,8 @@ class FeedsPanelTest {
         adsb = new CountingFeed("adsb");
         eonet = new CountingFeed("eonet");
         position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), Optional::empty, m -> { });
-        controller = new FeedController(List.of(adsb, eonet), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
+        controller = new FeedController(List.of(adsb, eonet, traffic = new KeyedFeed("traffic", "TOMTOM_API_KEY", () -> keys),
+                firms = new KeyedFeed("firms", "FIRMS_MAP_KEY", () -> keys)), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
         keys = new KeyResolver(settings, env::get);
@@ -558,6 +602,120 @@ class FeedsPanelTest {
         edt(() -> panel.showKeysBox.doClick());
         assertEquals(before, settings.toJson());
         assertTrue(!panel.showKeysBox.getText().isBlank());
+    }
+
+    // ---- keyed feeds follow their keys ----------------------------------------------------------------------
+
+    private void applyTyped(String key) throws Exception {
+        type(key, TYPED);
+        edt(() -> panel.applyKeyButton(key).doClick());
+        await(() -> keys.source(key) == KeyResolver.Source.CUSTOM, "the typed key");
+    }
+
+    @Test
+    void aKeyedFeedIsGreyedOutWithTheMissingKeyNamedUntilTheKeyIsFound() throws Exception {
+        edt(() -> {
+            assertTrue(!panel.feedBox("traffic").isEnabled());
+            assertTrue(!panel.feedBox("firms").isEnabled());
+            assertEquals("needs TomTom key", panel.noteText("traffic"));
+            assertEquals("needs FIRMS key", panel.noteText("firms"));
+        });
+        applyTyped("TOMTOM_API_KEY");
+        await(() -> panel.feedBox("traffic").isEnabled() && panel.noteText("traffic").isBlank(), "traffic switchable once typed");
+        edt(() -> assertTrue(!panel.feedBox("firms").isEnabled(), "FIRMS still has no key"));
+        env.put("FIRMS_MAP_KEY", ENV_VALUE); // found in the environment: the next refresh picks it up
+        await(() -> panel.feedBox("firms").isEnabled() && panel.noteText("firms").isBlank(), "firms switchable once found");
+    }
+
+    /** Both keyed feeds working (keys in the environment), ticked, and polled once; then the poll counts are 1 and 1. */
+    private void keyedFeedsRunning() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        env.put("FIRMS_MAP_KEY", ENV_VALUE);
+        controller.setFeedEnabled("traffic", true);
+        controller.setFeedEnabled("firms", true);
+        controller.start();
+        await(() -> traffic.calls.get() == 1 && firms.calls.get() == 1, "one first poll each");
+    }
+
+    @Test
+    void applyingATypedKeyPollsOnlyTheFeedThatUsesIt() throws Exception {
+        keyedFeedsRunning();
+        applyTyped("TOMTOM_API_KEY");
+        await(() -> traffic.calls.get() == 2, "traffic polled again with the new key");
+        Thread.sleep(300);
+        assertEquals(1, firms.calls.get(), "firms does not use that key");
+    }
+
+    @Test
+    void clearingATypedKeyPollsTheFeedAgain() throws Exception {
+        keyedFeedsRunning();
+        applyTyped("FIRMS_MAP_KEY");
+        await(() -> firms.calls.get() == 2, "polled after apply");
+        edt(() -> panel.clearKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> firms.calls.get() == 3, "polled after clear");
+        assertEquals(1, traffic.calls.get());
+    }
+
+    @Test
+    void switchingToCustomKeysOnlyPollsEveryKeyedFeed() throws Exception {
+        keyedFeedsRunning();
+        applyTyped("TOMTOM_API_KEY");
+        applyTyped("FIRMS_MAP_KEY");
+        await(() -> traffic.calls.get() == 2 && firms.calls.get() == 2, "one poll each for the typed keys");
+        edt(() -> panel.customOnlyBox.doClick()); // typed keys stay valid, so the feeds can fetch
+        await(() -> traffic.calls.get() == 3 && firms.calls.get() == 3, "both keyed feeds polled again");
+        edt(() -> panel.rememberBox.doClick()); // remembering changes no key
+        Thread.sleep(300);
+        assertEquals(3, traffic.calls.get());
+    }
+
+    @Test
+    void aKeylessFeedIsAlwaysSwitchable() throws Exception {
+        edt(() -> {
+            assertTrue(panel.feedBox("adsb").isEnabled());
+            assertTrue(panel.feedBox("eonet").isEnabled());
+            assertTrue(panel.noteText("adsb").isBlank());
+        });
+    }
+
+    @Test
+    void aTickedFeedWhoseKeyVanishedCanStillBeUntickedButNotTickedAgain() throws Exception {
+        applyTyped("TOMTOM_API_KEY");
+        await(() -> panel.feedBox("traffic").isEnabled(), "enabled");
+        edt(() -> panel.feedBox("traffic").doClick());
+        edt(() -> assertTrue(panel.feedBox("traffic").isSelected()));
+        edt(() -> panel.clearKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> panel.noteText("traffic").equals("needs TomTom key"), "the note comes back");
+        edt(() -> {
+            assertTrue(panel.feedBox("traffic").isSelected(), "the choice is kept");
+            assertTrue(panel.feedBox("traffic").isEnabled(), "and can be undone");
+            panel.feedBox("traffic").doClick();
+        });
+        await(() -> !panel.feedBox("traffic").isEnabled(), "greyed out again once unticked");
+        assertTrue(!settings.enabledFeeds().contains("traffic"));
+    }
+
+    @Test
+    void tickingAKeyedFeedEnablesItInTheControllerAndSavesTheChoice() throws Exception {
+        applyTyped("TOMTOM_API_KEY");
+        await(() -> panel.feedBox("traffic").isEnabled(), "enabled");
+        edt(() -> panel.feedBox("traffic").doClick());
+        await(() -> settings.enabledFeeds().contains("traffic"), "the choice saved");
+        await(() -> controller.status().get("traffic").state() != FeedStatus.State.DISABLED, "the controller enabled it");
+        assertTrue(!settings.enabledFeeds().contains("firms"));
+    }
+
+    @Test
+    void theNeedsKeyStateShowsAsWaitingForAKeyNotAsAnError() throws Exception {
+        controller.setFeedEnabled("traffic", true);
+        settings.setEnabledFeeds(java.util.Set.of("adsb", "eonet", "traffic"));
+        edt(() -> panel.loadFromSettings());
+        controller.start();
+        await(() -> panel.stateText("traffic").equals("needs key"), "state shown: " + panel.stateText("traffic"));
+        edt(() -> {
+            assertEquals("needs TomTom key", panel.noteText("traffic"));
+            assertTrue(!panel.noteColor("traffic").equals(FeedsPanel.ERROR_COLOR), "not styled as an error");
+        });
     }
 
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */

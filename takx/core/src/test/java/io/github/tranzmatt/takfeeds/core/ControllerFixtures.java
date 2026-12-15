@@ -53,6 +53,8 @@ final class ControllerFixtures {
     static final class FakeFeed implements Feed {
         final AtomicInteger calls = new AtomicInteger();
         final List<List<Area>> seenAreas = new CopyOnWriteArrayList<>();
+        /** Why this fake cannot run right now; empty means it can. */
+        volatile java.util.Optional<String> blocked = java.util.Optional.empty();
         private final String name;
         private final Duration interval;
         private final Fetcher fetcher;
@@ -76,6 +78,11 @@ final class ControllerFixtures {
         @Override
         public String description() {
             return "fake " + name;
+        }
+
+        @Override
+        public java.util.Optional<String> blocker() {
+            return blocked;
         }
 
         @Override

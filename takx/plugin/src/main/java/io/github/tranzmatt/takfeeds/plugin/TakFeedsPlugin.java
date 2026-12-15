@@ -106,7 +106,7 @@ public class TakFeedsPlugin extends AAppPlugin {
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
         List<Feed> feeds = new ArrayList<>();
         for (String name : Feeds.names()) {
-            feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name)));
+            feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name), keys));
         }
         controller = new FeedController(feeds, position, Map.of(),
                 new ControllerOptions(settings.sendRate(), ControllerOptions.defaults().maxQueue()), Clock.systemUTC());

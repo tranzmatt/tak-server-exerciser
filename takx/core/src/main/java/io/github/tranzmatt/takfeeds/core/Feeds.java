@@ -3,13 +3,14 @@ package io.github.tranzmatt.takfeeds.core;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Registry of the feeds this build implements, plus small helpers the feeds share. */
 public final class Feeds {
     /** Identifies this tool to the public data services it polls. */
     public static final String USER_AGENT = "tak-feeds-takx/0.1 (+https://github.com/tranzmatt/tak-server-exerciser)";
 
-    private static final List<String> NAMES = List.of("adsb", "eonet");
+    private static final List<String> NAMES = List.of("adsb", "eonet", "traffic", "firms");
 
     private Feeds() {}
 
@@ -17,11 +18,29 @@ public final class Feeds {
         return NAMES;
     }
 
+    /** Builds a feed that finds no API keys: keyed feeds report that they are blocked. */
     public static Feed create(String name, HttpSource http, FeedOptions options) {
+        return create(name, http, options, key -> Optional.empty());
+    }
+
+    /** Builds a feed; keyed feeds ask {@code keys} at every poll, so a key found later is used without a restart. */
+    public static Feed create(String name, HttpSource http, FeedOptions options, KeyLookup keys) {
         return switch (name) {
             case "adsb" -> new AdsbFeed(http, options);
             case "eonet" -> new EonetFeed(http, options);
+            case "traffic" -> new TrafficFeed(http, options, keys);
+            case "firms" -> new FirmsFeed(http, options, keys);
             default -> throw new IllegalArgumentException("unknown feed: " + name);
+        };
+    }
+
+    /** The name of the API key this feed needs (see {@link KeyNames}), or null when it needs none. */
+    public static String requiredKey(String feedName) {
+        return switch (feedName) {
+            case "adsb", "eonet" -> null;
+            case "traffic" -> TrafficFeed.KEY_NAME;
+            case "firms" -> FirmsFeed.KEY_NAME;
+            default -> throw new IllegalArgumentException("unknown feed: " + feedName);
         };
     }
 

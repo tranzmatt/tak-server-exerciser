@@ -28,7 +28,8 @@ public final class Settings {
     private PositionMode mode = PositionMode.CLIENT;
     private Fix pin;
     private double radiusKm = DEFAULT_RADIUS_KM;
-    private Set<String> enabledFeeds = new LinkedHashSet<>(Feeds.names());
+    /** Feeds that need no API key start ticked; keyed ones are an explicit opt-in because they use the user's quota. */
+    private Set<String> enabledFeeds = defaultFeeds();
     private double sendRate = DEFAULT_SEND_RATE;
     private String gpsdHost = DEFAULT_GPSD_HOST;
     private int gpsdPort = DEFAULT_GPSD_PORT;
@@ -98,6 +99,16 @@ public final class Settings {
     }
 
     /** The enabled feed names, in the order the feeds are listed. */
+    private static Set<String> defaultFeeds() {
+        Set<String> keyless = new LinkedHashSet<>();
+        for (String name : Feeds.names()) {
+            if (Feeds.requiredKey(name) == null) {
+                keyless.add(name);
+            }
+        }
+        return keyless;
+    }
+
     public synchronized Set<String> enabledFeeds() {
         return Set.copyOf(enabledFeeds);
     }

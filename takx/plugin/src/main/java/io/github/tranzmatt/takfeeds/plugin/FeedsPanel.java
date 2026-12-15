@@ -17,8 +17,10 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -65,13 +67,17 @@ final class FeedsPanel extends JPanel {
         final JCheckBox box;
         final JLabel state = new JLabel("-");
         final JLabel sent = new JLabel("0");
-        final JLabel error = new JLabel(" ");
+        final JLabel note = new JLabel(" ");
 
         Row(String name) {
             box = new JCheckBox(name);
         }
     }
 
+    /** Red used for real errors only. */
+    static final Color ERROR_COLOR = new Color(180, 30, 30);
+
+    private volatile Map<String, FeedStatus> lastStatus = Map.of();
     private final Settings settings;
     private final FeedController controller;
     private final PositionResolver position;
@@ -194,7 +200,7 @@ final class FeedsPanel extends JPanel {
             feedsPanel.add(row.sent, c);
             c.gridx = 3;
             c.weightx = 1;
-            feedsPanel.add(row.error, c);
+            feedsPanel.add(row.note, c);
             row.box.addActionListener(e -> feedToggled(name, row.box.isSelected()));
         }
         add(feedsPanel);
@@ -236,7 +242,7 @@ final class FeedsPanel extends JPanel {
             row.add(clear);
             keysPanel.add(row);
         }
-        keyMessage.setForeground(new Color(180, 30, 30));
+        keyMessage.setForeground(ERROR_COLOR);
         keyMessage.setAlignmentX(LEFT_ALIGNMENT);
         keysPanel.add(keyMessage);
         add(keysPanel);
@@ -457,10 +463,29 @@ final class FeedsPanel extends JPanel {
         return keyClearButtons.get(key);
     }
 
-    private void keysChanged() {
+    private void keysChanged(String keyName) {
         if (hooks.keysChanged() != null) {
             off(hooks.keysChanged());
         }
+        pollFeedsUsing(keyName);
+    }
+
+    /** Polls the feeds that use this key (every keyed feed when {@code keyName} is null) so they notice it at once. */
+    private void pollFeedsUsing(String keyName) {
+        List<String> names = new ArrayList<>(rows.keySet());
+        off(() -> {
+            for (String feed : names) {
+                String needs;
+                try {
+                    needs = Feeds.requiredKey(feed);
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                if (needs != null && (keyName == null || keyName.equals(needs))) {
+                    controller.pollFeed(feed);
+                }
+            }
+        });
     }
 
     /** Takes the typed key out of the field at once and gives it to the resolver. Blank does nothing. */
@@ -489,7 +514,7 @@ final class FeedsPanel extends JPanel {
             field.setText(keys.customValues().getOrDefault(name, ""));
         }
         refreshKeys();
-        keysChanged();
+        keysChanged(name);
     }
 
     /** Fills the boxes with the typed keys (and shows their characters), or empties and masks them again. */
@@ -508,17 +533,23 @@ final class FeedsPanel extends JPanel {
         keyMessage.setText(" ");
         keys.clearCustom(name);
         refreshKeys();
-        keysChanged();
+        keysChanged(name);
     }
 
     private void keyOptionsChanged() {
         if (loading) {
             return;
         }
+        boolean customOnlyChanged = settings.customKeysOnly() != customOnlyBox.isSelected();
         settings.setCustomKeysOnly(customOnlyBox.isSelected());
         settings.setRememberKeys(rememberBox.isSelected());
         refreshKeys();
-        keysChanged();
+        if (hooks.keysChanged() != null) {
+            off(hooks.keysChanged());
+        }
+        if (customOnlyChanged) { // only this changes which key a feed sees; "remember" does not
+            pollFeedsUsing(null);
+        }
     }
 
     /** What the row for {@code key} says, for example {@code TomTom: environment}. Never the key itself. */
@@ -536,6 +567,7 @@ final class FeedsPanel extends JPanel {
             };
             e.getValue().setText(displayName(e.getKey()) + ": " + where);
         }
+        renderFeedRows();
     }
 
     /** Applies the typed keys-file path: blank goes back to the default, a path with a control character is refused. */
@@ -552,6 +584,7 @@ final class FeedsPanel extends JPanel {
             return;
         }
         refreshKeys();
+        pollFeedsUsing(null);
     }
 
     private void refreshLive() {
@@ -573,9 +606,23 @@ final class FeedsPanel extends JPanel {
         if (disposed) {
             return;
         }
-        status.forEach((name, s) -> {
-            Row row = rows.get(name);
-            if (row == null) {
+        lastStatus = Map.copyOf(status);
+        renderFeedRows();
+        refreshLive();
+    }
+
+    /** Draws every feed row from the latest status and the keys: state, count, note, and whether it can be ticked. */
+    private void renderFeedRows() {
+        rows.forEach((name, row) -> {
+            FeedStatus s = lastStatus.get(name);
+            String needs = missingKeyNote(name);
+            boolean hasKey = needs == null;
+            // a keyed feed can be switched on only when its key is found; one already on can always be switched off
+            row.box.setEnabled(hasKey || row.box.isSelected());
+            if (s == null) {
+                row.note.setText(needs == null ? " " : needs);
+                row.note.setToolTipText(needs);
+                row.note.setForeground(row.state.getForeground());
                 return;
             }
             row.state.setText(switch (s.state()) {
@@ -584,14 +631,29 @@ final class FeedsPanel extends JPanel {
                 case WAITING_FOR_POSITION -> "waiting for position";
                 case ERROR -> "error";
                 case DISABLED -> "off";
+                case NEEDS_KEY -> "needs key";
             });
             row.sent.setText(String.valueOf(s.eventsSent()));
-            String err = s.lastError();
-            row.error.setText(err == null ? " " : err.length() > 60 ? err.substring(0, 57) + "..." : err);
-            row.error.setToolTipText(err);
-            row.error.setForeground(err == null ? row.state.getForeground() : new Color(180, 30, 30));
+            boolean error = s.lastError() != null && s.state() != FeedStatus.State.NEEDS_KEY;
+            String text = error ? s.lastError() : needs != null ? needs : s.lastError(); // a reason is not an error
+            row.note.setText(text == null ? " " : text.length() > 60 ? text.substring(0, 57) + "..." : text);
+            row.note.setToolTipText(text);
+            row.note.setForeground(error ? ERROR_COLOR : row.state.getForeground());
         });
-        refreshLive();
+    }
+
+    /** "needs TomTom key" when this feed needs a key that no source has, else null. */
+    private String missingKeyNote(String feed) {
+        String key = Feeds.requiredKey(feed);
+        return key != null && keys.source(key) == KeyResolver.Source.MISSING ? "needs " + displayName(key) + " key" : null;
+    }
+
+    String noteText(String name) {
+        return rows.get(name).note.getText();
+    }
+
+    Color noteColor(String name) {
+        return rows.get(name).note.getForeground();
     }
 
     // ---- user actions ----------------------------------------------------------------------------------------------
@@ -638,6 +700,7 @@ final class FeedsPanel extends JPanel {
             now.remove(name);
         }
         settings.setEnabledFeeds(now);
+        renderFeedRows();
         off(() -> {
             try {
                 controller.setFeedEnabled(name, on);

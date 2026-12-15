@@ -3,8 +3,9 @@
 A TAKX desktop plugin that puts live public data on your map and/or sends it to your TAK Server, so a
 second client sees it. It is the TAKX counterpart of the Python/Docker tool in [`../feeds`](../feeds).
 
-This version has two feeds that need no API key: **aircraft** (adsb.lol) and **natural events**
-(NASA EONET: wildfires, storms, volcanoes). Design: [`docs/superpowers/specs/2026-12-14-takx-plugin-design.md`](../docs/superpowers/specs/2026-12-14-takx-plugin-design.md).
+This version has four feeds. Two need no API key: **aircraft** (adsb.lol) and **natural events**
+(NASA EONET: wildfires, storms, volcanoes). Two need a free key: **traffic** (TomTom: crashes, closures, jams,
+roadworks) and **firms** (NASA FIRMS satellite fire hotspots). Design: [`docs/superpowers/specs/2026-12-14-takx-plugin-design.md`](../docs/superpowers/specs/2026-12-14-takx-plugin-design.md).
 
 ## Requirements
 
@@ -33,6 +34,17 @@ there is no toolbar button to find.)
 - **Show on my map**: the data appears on this client's own map, as if it had arrived from the network.
 - **Send to server**: the same data is also sent to the connected TAK Server, so other clients see it.
   Both are on by default and independent. With no server connected, the map still works.
+- **Feeds** (tick the ones you want, then Start):
+  - *adsb* and *eonet* need no key and start ticked.
+  - *traffic* needs a TomTom key and *firms* a FIRMS map key. They start **unticked** (they use your own quota),
+    and a box is greyed out with `needs TomTom key` / `needs FIRMS key` until that key is found from any source
+    (typed, environment or keys file). The key is looked up at every poll, so typing it or fixing it takes effect
+    within seconds, without restarting TAKX. A ticked feed whose key later goes missing shows `needs key` (not an
+    error) and carries on by itself when the key comes back; you can still untick it.
+  - *traffic*: every 5 minutes, within 40 km of the position, markers last 15 minutes (shorter if TomTom gives an
+    end time). One request per poll at that radius, about 290 a day, inside TomTom's free allowance (about 2,500).
+  - *firms*: every 30 minutes, VIIRS S-NPP and NOAA-20, the last day, nominal confidence or better, strongest
+    fires first, at most 500. Two requests per poll (one per satellite source).
 - **Position**: where the data is fetched around. Pick one source:
   - *Client location*: follows this client's own location (whatever it uses: its GPS plugin, gpsd, a fixed point).
   - *gpsd*: the plugin connects itself to the gpsd server you type (host and port, default `127.0.0.1:2947`) and
@@ -65,8 +77,7 @@ there is no toolbar button to find.)
   are kept in `~/.tak-feeds/custom-keys` in your own home folder (folder `rwx------`, file `rw-------`, so other
   users cannot read it). It is not encrypted, so anyone who can read your files can read it; unticking the box
   deletes the file. Nothing is ever put under `/opt` or in TAKX's shared project data, and the plugin's own
-  settings never contain a key. **No feed uses these keys yet** (traffic, fires and ships arrive in later
-  slices); this is the part that finds and protects them. Key values are never shown (unless you tick Show typed keys), saved in the plugin's
+  settings never contain a key. Key values are never shown (unless you tick Show typed keys), saved in the plugin's
   settings, or written to the log: they are masked in every error message.
 - Choices are saved two ways: through TAKX when it closes normally, and in the plugin's own file
   `~/.tak-feeds/settings.json` (your home folder, readable only by you), which is written within a few seconds of
@@ -78,7 +89,7 @@ Every 60 seconds a line is written to `takx.log`: `tak-feeds: local=<n> server=<
 
 ## Same behaviour as the Python tool
 
-The core (CoT building, the adsb and eonet feeds) is plain Java and is tested against **golden files generated
+The core (CoT building, the adsb, eonet, traffic and firms feeds) is plain Java and is tested against **golden files generated
 by the Python tool** from the same saved API responses, so the XML is identical, byte for byte. To regenerate
 them after changing the Python tool:
 
@@ -195,9 +206,22 @@ Dummy key values only. File checks compared names, permissions and lengths, neve
 | **Show typed keys** shows only the keys you typed (editable, stays filled after Apply) and hides them again when unticked | pass |
 | gpsd chosen, TAKX killed (not closed) and restarted: gpsd is still selected | pass (this failed before the plugin kept its own `~/.tak-feeds/settings.json`) |
 
+## Acceptance (slice 3: traffic and fires, TAKX-CIV 5.8.0, tested 2026-12-15)
+
+Checked live by running TAKX with the real keys in the environment and the keys file.
+
+- Keyed feeds start unticked. Their boxes are switchable when a key is found (TomTom: keys file, FIRMS and AISstream: environment) and grey with `needs TomTom key` / `needs FIRMS key` when it is not. Ticked, with a position and **Start**, traffic incidents appeared on the TAKX map; the log showed traffic sending hundreds of events per poll.
+- Fires polled cleanly. At the gpsd position (Tampa area) the count was 0 in December, which is a true empty answer, not an error. The user saw fire markers with a fire-active position.
+- A deliberately wrong FIRMS key typed in the custom box gave an error on the firms row and the error text did not contain the key. Clearing it brought the row back to ok.
+- Found live: a changed key only took effect at the feed's next poll (30 minutes for fires), so people had to stop and start the plugin. Fixed in this slice: **Apply**, **Clear**, the custom-keys-only box and the keys-file **Apply** now poll just the feeds that use that key (`FeedController.pollFeed`). Re-checked live: Apply shows the error within seconds, Clear clears it.
+- Ticked traffic and fires came back after a restart of TAKX.
+- The real TomTom, FIRMS and AISstream key values occur 0 times in `takx.log`, `~/.tak-feeds/settings.json` and the TAKX project data. No plugin stack traces in the log. `~/.tak-feeds` holds only `settings.json` (owner-only).
+
+Not checked: whether the traffic and fire markers show on a second TAK client through the server (the log shows `server` equal to `local` counts, so they were sent, but nobody looked at a reader); fire markers' stale expiry was not watched; the 10-minute-plus quota behaviour of TomTom over a full day.
+
 ## Known limits
 
-- Only aircraft and natural events so far. The weather, traffic, fire and ship feeds are still to come.
+- Aircraft, natural events, traffic and fires so far. The weather and ship feeds are still to come.
 - Remembered keys are a plain file readable only by you, not encrypted. There is no keychain or password vault support.
 - Not tried on TAKX 5.9.0 / Java 25.
 - Position follows one area; changes of less than 5% of the radius (at least 0.25 km) are ignored on purpose so
