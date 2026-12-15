@@ -201,6 +201,7 @@ final class FeedsPanel extends JPanel {
             keysPanel.add(label);
         }
         add(keysPanel);
+        add(javax.swing.Box.createVerticalGlue());
         keysFileField.addActionListener(e -> applyKeysFile());
         applyKeysButton.setToolTipText("Use this keys file");
         applyKeysButton.addActionListener(e -> applyKeysFile());
@@ -297,14 +298,27 @@ final class FeedsPanel extends JPanel {
         tick.start();
     }
 
+    /** A panel that never grows taller than it needs to, so spare height in a tall window is left empty below. */
+    @SuppressWarnings("serial") // a UI component that is never serialized
+    private static final class Compact extends JPanel {
+        Compact(java.awt.LayoutManager layout) {
+            super(layout);
+        }
+
+        @Override
+        public java.awt.Dimension getMaximumSize() {
+            return new java.awt.Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+    }
+
     private static JPanel flow() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        JPanel p = new Compact(new FlowLayout(FlowLayout.LEFT, 4, 2));
         p.setAlignmentX(LEFT_ALIGNMENT);
         return p;
     }
 
     private static JPanel titled(String title) {
-        JPanel p = new JPanel();
+        JPanel p = new Compact(null);
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
         p.setBorder(BorderFactory.createTitledBorder(title));
         p.setAlignmentX(LEFT_ALIGNMENT);

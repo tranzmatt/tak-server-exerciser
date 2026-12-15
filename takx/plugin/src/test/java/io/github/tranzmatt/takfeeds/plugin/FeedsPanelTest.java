@@ -359,6 +359,35 @@ class FeedsPanelTest {
         assertEquals(List.of(), gpsdChanges);
     }
 
+    /** In a tall docked window the spare height must stay below the sections, not be handed to them. */
+    @Test
+    void sectionsKeepTheirOwnHeightInATallPanel() throws Exception {
+        int[] worst = {0};
+        String[] which = {""};
+        edt(() -> {
+            panel.setSize(300, 1400);
+            layoutAll(panel);
+            for (java.awt.Component c : panel.getComponents()) {
+                int extra = c.getHeight() - c.getPreferredSize().height;
+                if (c instanceof javax.swing.JPanel && extra > worst[0]) {
+                    worst[0] = extra;
+                    which[0] = c instanceof javax.swing.JComponent jc && jc.getBorder() instanceof javax.swing.border.TitledBorder tb
+                            ? tb.getTitle() : c.getClass().getSimpleName();
+                }
+            }
+        });
+        assertTrue(worst[0] <= 2, "'" + which[0] + "' was stretched by " + worst[0] + " px in a tall panel");
+    }
+
+    private static void layoutAll(java.awt.Container c) {
+        c.doLayout();
+        for (java.awt.Component k : c.getComponents()) {
+            if (k instanceof java.awt.Container sub) {
+                layoutAll(sub);
+            }
+        }
+    }
+
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
     @Test
     void everyRowFitsANarrowDockedPanel() throws Exception {
