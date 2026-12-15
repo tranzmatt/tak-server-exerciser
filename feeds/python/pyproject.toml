@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Exercise a TAK Server with live public-data CoT (aircraft, quakes, weather alerts, natural events)"
 readme = "README.md"
 requires-python = ">=3.11"
+license = { text = "MIT" }
 dependencies = []          # standard library only
 
 [project.optional-dependencies]

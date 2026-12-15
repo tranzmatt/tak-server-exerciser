@@ -31,7 +31,10 @@ CATEGORIES = {
 CATEGORY_COLORS = {1: MAGENTA, 2: CYAN, 3: ORANGE, 4: BLUE, 5: CYAN, 7: ORANGE, 8: RED, 9: YELLOW,
                    10: CYAN, 11: BLUE, 14: PURPLE}
 JAM_COLORS = {3: RED, 2: ORANGE, 1: AMBER}
-# category -> callsign emoji, so a marker says what it is even where colours or icons don't render
+# category -> short text tag (default label style): readable on every client, no icons or fonts needed
+TAGS = {0: "ALERT", 1: "CRASH", 2: "FOG", 3: "HAZARD", 4: "RAIN", 5: "ICE", 6: "JAM", 7: "LANE", 8: "CLOSED",
+        9: "WORKS", 10: "WIND", 11: "FLOOD", 14: "BROKEN"}
+# category -> emoji (optional label style; needs a client font that can draw them)
 EMOJI = {0: "\u26a0\ufe0f", 1: "\U0001F6A8", 2: "\U0001F32B\ufe0f", 3: "\u26a0\ufe0f", 4: "\U0001F327\ufe0f", 5: "\U0001F9CA",
          6: "\U0001F697", 7: "\U0001F6A7", 8: "\u26d4", 9: "\U0001F3D7\ufe0f", 10: "\U0001F4A8", 11: "\U0001F30A",
          14: "\U0001F6E0\ufe0f"}
@@ -49,7 +52,10 @@ class TomTomTrafficFeed(Feed):
         super().__init__(http, options)
         self.radius_km = float(self.options.get("radius_km", 40))
         self.min_magnitude = int(self.options.get("min_magnitude", 0))   # 0 = all, 2 = moderate and up
-        self.emoji = bool(self.options.get("emoji", True))   # prefix callsigns with a category emoji
+        # callsign style: "text" = "[JAM] I-275 +7min" (default), "emoji", or "none" = "Traffic jam I-275 +7min"
+        self.label_style = str(self.options.get("label_style", "emoji" if self.options.get("emoji") else "text"))
+        if self.label_style not in ("text", "emoji", "none"):
+            raise ValueError("[feeds.traffic] label_style must be 'text', 'emoji' or 'none'")
         self.skip_categories = {int(c) for c in self.options.get("skip_categories", [])}
         self._signatures: dict[str, tuple] = {}  # uid -> direction-independent signature
 
@@ -105,11 +111,14 @@ class TomTomTrafficFeed(Feed):
         label = CATEGORIES.get(category, "Incident")
         delay = props.get("delay")
         where = roads or " \u2013 ".join(x for x in (props.get("from"), props.get("to")) if x)
-        title = f"{label}: {where}" if where and not roads else " ".join(x for x in (label, where) if x)
-        if isinstance(delay, (int, float)) and delay >= 60:
-            title += f" +{delay / 60:.0f}min"
-        if self.emoji:
-            title = f"{EMOJI.get(category, EMOJI[0])} {title}"
+        delay_txt = f" +{delay / 60:.0f}min" if isinstance(delay, (int, float)) and delay >= 60 else ""
+        if self.label_style == "text":
+            title = f"[{TAGS.get(category, TAGS[0])}] {where}{delay_txt}".strip()
+        else:
+            title = f"{label}: {where}" if where and not roads else " ".join(x for x in (label, where) if x)
+            title += delay_txt
+            if self.label_style == "emoji":
+                title = f"{EMOJI.get(category, EMOJI[0])} {title}"
         descs = [e.get("description") for e in props.get("events") or [] if e.get("description")]
         parts = [", ".join(descs) or label]
         if props.get("from") or props.get("to"):

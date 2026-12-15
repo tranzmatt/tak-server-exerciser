@@ -39,16 +39,16 @@ class TrafficTests(unittest.TestCase):
         # cl1/cl2 are the same closure reported once per direction: only cl1 (smallest uid) is kept
         self.assertEqual(set(evs), {"exerciser-traffic-abc1", "exerciser-traffic-pt1",
                                     "exerciser-traffic-rw1", "exerciser-traffic-cl1"})
-        self.assertEqual(evs["exerciser-traffic-cl1"].callsign, "\u26d4 Road closed: Franklin St \u2013 Court St")
+        self.assertEqual(evs["exerciser-traffic-cl1"].callsign, "[CLOSED] Franklin St \u2013 Court St")
         jam = evs["exerciser-traffic-abc1"]
-        self.assertEqual(jam.callsign, "\U0001F697 Traffic jam I-275 +7min")
+        self.assertEqual(jam.callsign, "[JAM] I-275 +7min")
         self.assertEqual((jam.lat, jam.lon), (27.91, -82.49))           # middle vertex
         self.assertIn("Queuing traffic", jam.remarks)
         self.assertIn("Exit 40 to Exit 42", jam.remarks)
         self.assertIn("2.0 mi affected", jam.remarks)
         self.assertIn("severity major", jam.remarks)
         self.assertLessEqual(jam.stale_seconds, 900)
-        self.assertEqual(evs["exerciser-traffic-rw1"].callsign, "\U0001F3D7\ufe0f Road works US-301")
+        self.assertEqual(evs["exerciser-traffic-rw1"].callsign, "[WORKS] US-301")
         ET.fromstring(jam.to_xml())
 
     def test_markers_are_coloured_by_category(self):
@@ -65,16 +65,19 @@ class TrafficTests(unittest.TestCase):
         plain = ET.fromstring(CotEvent("u", "a-n-A-C-F", 1, 1).to_xml())
         self.assertIsNone(plain.find("detail/color"))                     # uncoloured events are unchanged
 
-    def test_emoji_can_be_disabled_and_survives_xml(self):
-        f, _ = feed({"emoji": False})
-        evs = {e.uid: e for e in f.fetch([TAMPA])}
-        self.assertEqual(evs["exerciser-traffic-abc1"].callsign, "Traffic jam I-275 +7min")
-        f, _ = feed()
-        jam = {e.uid: e for e in f.fetch([TAMPA])}["exerciser-traffic-abc1"]
-        raw = jam.to_xml()
-        self.assertIn("\U0001F697".encode("utf-8"), raw)
-        self.assertEqual(ET.fromstring(raw).find("detail/contact").attrib["callsign"], jam.callsign)
-        self.assertIn("\U0001F697", jam.to_xml().decode("utf-8"))
+    def test_label_styles(self):
+        def title(opts):
+            f, _ = feed(opts)
+            return {e.uid: e for e in f.fetch([TAMPA])}["exerciser-traffic-abc1"].callsign
+        self.assertEqual(title({}), "[JAM] I-275 +7min")                               # default: plain text tag
+        self.assertEqual(title({"label_style": "none"}), "Traffic jam I-275 +7min")
+        emoji = title({"label_style": "emoji"})
+        self.assertEqual(emoji, "\U0001F697 Traffic jam I-275 +7min")
+        self.assertEqual(title({"emoji": True}), emoji)                               # older option still works
+        raw = feed({"label_style": "emoji"})[0].fetch([TAMPA])[0].to_xml()
+        self.assertIn("\U0001F697".encode("utf-8"), raw)                              # emoji survive the XML
+        with self.assertRaises(ValueError):
+            feed({"label_style": "fancy"})
 
     def test_filters(self):
         f, _ = feed({"min_magnitude": 2})

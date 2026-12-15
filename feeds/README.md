@@ -16,7 +16,7 @@ and can follow a GPS through gpsd so the data always surrounds you.
 | `ais` | [aisstream.io](https://aisstream.io) (live stream) | `AISSTREAM_API_KEY` | ships with name, type, speed, destination |
 | `nws` | [National Weather Service](https://www.weather.gov/documentation/services-web-api) alerts (US) | none | zone polygons coloured by severity, plus a marker per alert |
 | `nws_obs` | NWS observations (US) | none | temperature, wind, pressure at nearby airports and stations |
-| `traffic` | [TomTom](https://developer.tomtom.com) incidents | `TOMTOM_API_KEY` | crashes, closures, jams, roadworks; colour and emoji by category |
+| `traffic` | [TomTom](https://developer.tomtom.com) incidents | `TOMTOM_API_KEY` | crashes, closures, jams, roadworks; colour and a text tag (`[JAM]`, `[CLOSED]`...) by category |
 | `usgs` | [USGS](https://earthquake.usgs.gov/earthquakes/feed/) | none | recent earthquakes |
 | `firms` | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/api/) | `FIRMS_MAP_KEY` | satellite fire hotspots, strongest first |
 | `eonet` | [NASA EONET](https://eonet.gsfc.nasa.gov) | none | wildfires, storms, volcanoes, floods |
@@ -100,7 +100,7 @@ Before sending anything, the program works out what can run:
 - `[server]`: host, port, `tls`/`tcp`, client certificate (`.p12` or PEM), CA, verification level.
 - `[[area]]`: fixed circles (lat, lon, radius km). `[gpsd]`: an extra area that follows a GPS.
 - `[feeds.<name>]`: per-feed `enabled`, `interval`, `max_entities` and feed-specific options
-  (for example `skip_categories` and `emoji` for traffic, `min_confidence` for FIRMS).
+  (for example `skip_categories` and `label_style` for traffic, `min_confidence` for FIRMS).
   Leave out `[feeds]` entirely to run every feed that has what it needs.
 - `[run] send_rate` caps events per second.
 
@@ -141,8 +141,19 @@ python/    the program: pyproject.toml, src/tak_feeds/, tests/, config.example.t
 
 An Android (ATAK) plugin and a TAKX plugin that follow the same contract are planned.
 
-## Security
+## Security: keeping keys and certificates out of git
 
-Never commit certificates, keys or `config.toml` (the `.gitignore` excludes them). The program
-only reads API keys from the environment or a keys file, redacts them from all output, and does
-not execute the keys file.
+Never commit certificates, API keys or your `config.toml`. Three layers help:
+
+1. `.gitignore` excludes `*.p12`, `*.pem`, `*.key`, `config.toml`, the Docker `config/` folder and more.
+2. A guard script refuses a commit that contains a certificate, a private key, a credentials file, or
+   the *actual value* of any key found in your environment or `~/.bashrc.keys`. Install it once per
+   clone: `python3 feeds/scripts/check_no_secrets.py --install-hook`
+3. CI runs the same check on every pull request.
+
+The program itself only reads keys from the environment or a keys file, redacts them from all
+output, and never executes the keys file.
+
+## License
+
+[MIT](LICENSE): free to use, copy and share, with no warranty.

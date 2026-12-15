@@ -23,6 +23,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: PYTHONPATH=src python -m unittest discover -s tests -v
 
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No keys, certificates or credentials committed
+        run: python3 feeds/scripts/check_no_secrets.py
+
   docker:
     runs-on: ubuntu-latest
     steps:

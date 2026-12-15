@@ -78,7 +78,7 @@ enabled = true
 radius_km = 40               # keep <= 45 for one request per poll (free tier ~2,500 requests/day)
 interval = 300
 # Cleaner map: hide roadworks (9) and lane closures (7), keep closures, jams, crashes.
-# emoji = true             # category emoji in the callsign (set false to turn off)
+# label_style = "text"      # "text" = [JAM] I-275 +7min (default) | "emoji" | "none"
 # skip_categories = [7, 9]
 # min_magnitude = 2          # 0 all, 1 minor, 2 moderate, 3 major, 4 closures
 
