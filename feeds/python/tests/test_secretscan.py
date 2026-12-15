@@ -38,6 +38,21 @@ class ScanFileTests(unittest.TestCase):
         self.assertIn("$MYSERVICE_API_KEY", problems[0])
         self.assertNotIn(secret, problems[0])
 
+    def test_published_default_password_is_not_a_secret_but_a_chosen_one_is(self):
+        import os, tempfile
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as home:
+            P(home, ".bashrc.keys").write_text("TAK_P12_PASSWORD=atakatak\nFIRMS_MAP_KEY=abcdef0123456789\nOTHER_PASSWORD=MyOwnPassw0rd\n")  # secretscan: allow
+            old = os.environ.get("HOME")
+            os.environ["HOME"] = home
+            try:
+                found = scan.known_secrets()
+            finally:
+                os.environ["HOME"] = old
+        self.assertNotIn("TAK_P12_PASSWORD", found)
+        self.assertIn("FIRMS_MAP_KEY", found)
+        self.assertIn("OTHER_PASSWORD", found)
+
     def test_our_own_files_are_clean(self):
         root = SCRIPT.parents[1]
         tracked = [p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts
