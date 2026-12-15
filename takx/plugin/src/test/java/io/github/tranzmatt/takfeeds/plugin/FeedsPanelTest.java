@@ -492,6 +492,74 @@ class FeedsPanelTest {
         assertTrue(!everything.toString().contains(TYPED), "the typed value must not be shown anywhere");
     }
 
+    // ---- revealing typed keys ---------------------------------------------------------------------------------
+
+    @Test
+    void showRevealsOnlyTheKeysTheUserTypedAndHidingEmptiesTheBoxesAgain() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        type("AISSTREAM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("AISSTREAM_API_KEY").doClick());
+        await(() -> keys.source("AISSTREAM_API_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> {
+            assertEquals(0, panel.keyField("AISSTREAM_API_KEY").getPassword().length, "hidden until asked for");
+            panel.showKeysBox.doClick();
+        });
+        edt(() -> {
+            assertEquals(TYPED, new String(panel.keyField("AISSTREAM_API_KEY").getPassword()));
+            assertEquals((char) 0, panel.keyField("AISSTREAM_API_KEY").getEchoChar(), "the characters are readable");
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length, "an environment value is never revealed");
+            assertEquals(0, panel.keyField("FIRMS_MAP_KEY").getPassword().length);
+            panel.showKeysBox.doClick();
+        });
+        edt(() -> {
+            assertEquals(0, panel.keyField("AISSTREAM_API_KEY").getPassword().length, "hidden again");
+            assertTrue(panel.keyField("AISSTREAM_API_KEY").getEchoChar() != 0, "masked again");
+        });
+        assertEquals(java.util.Optional.of(TYPED), keys.get("AISSTREAM_API_KEY"), "hiding does not forget the key");
+    }
+
+    @Test
+    void aShownKeyCanBeEditedAndAppliedAndStaysVisible() throws Exception {
+        type("FIRMS_MAP_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> panel.showKeysBox.doClick());
+        edt(() -> panel.keyField("FIRMS_MAP_KEY").setText("  " + TYPED + "-fixed "));
+        edt(() -> panel.applyKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.get("FIRMS_MAP_KEY").equals(java.util.Optional.of(TYPED + "-fixed")), "the edited key");
+        edt(() -> assertEquals(TYPED + "-fixed", new String(panel.keyField("FIRMS_MAP_KEY").getPassword()), "shown, trimmed"));
+    }
+
+    @Test
+    void clearingWhileShownEmptiesTheBoxAndForgetsTheKey() throws Exception {
+        type("FIRMS_MAP_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> panel.showKeysBox.doClick());
+        edt(() -> panel.clearKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.MISSING, "the key forgotten");
+        edt(() -> assertEquals(0, panel.keyField("FIRMS_MAP_KEY").getPassword().length));
+    }
+
+    @Test
+    void aRejectedKeyIsNotLeftVisibleEither() throws Exception {
+        edt(() -> panel.showKeysBox.doClick());
+        type("TOMTOM_API_KEY", "distinctive\u0007value");
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        edt(() -> {
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length);
+            assertTrue(!panel.keyMessage.getText().contains("distinctive"));
+        });
+    }
+
+    @Test
+    void theShowChoiceIsNeverASavedSetting() throws Exception {
+        String before = settings.toJson();
+        edt(() -> panel.showKeysBox.doClick());
+        assertEquals(before, settings.toJson());
+        assertTrue(!panel.showKeysBox.getText().isBlank());
+    }
+
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
     @Test
     void everyRowFitsANarrowDockedPanel() throws Exception {

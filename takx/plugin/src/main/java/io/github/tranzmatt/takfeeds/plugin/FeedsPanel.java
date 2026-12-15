@@ -101,11 +101,13 @@ final class FeedsPanel extends JPanel {
     final JTextField keysFileField = new JTextField(14);
     private final Map<String, JLabel> keyLabels = new LinkedHashMap<>();
     private final Map<String, JPasswordField> keyFields = new LinkedHashMap<>();
+    private final char defaultEcho = new JPasswordField().getEchoChar();
     private final Map<String, JButton> keyApplyButtons = new LinkedHashMap<>();
     private final Map<String, JButton> keyClearButtons = new LinkedHashMap<>();
     final JCheckBox customOnlyBox = new JCheckBox("<html>Use my custom keys instead<br>of the environment and file</html>");
     final JCheckBox rememberBox = new JCheckBox("<html>Remember custom keys on<br>this computer</html>");
     final JLabel keyMessage = new JLabel(" ");
+    final JCheckBox showKeysBox = new JCheckBox("Show typed keys");
     final JTextField latField = new JTextField(9);
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
@@ -209,6 +211,9 @@ final class FeedsPanel extends JPanel {
         rememberBox.setAlignmentX(LEFT_ALIGNMENT);
         rememberBox.setToolTipText("Saved in ~/.tak-feeds/custom-keys, readable only by you. Off by default: typed keys are then forgotten when TAKX closes.");
         keysPanel.add(rememberBox);
+        showKeysBox.setAlignmentX(LEFT_ALIGNMENT);
+        showKeysBox.setToolTipText("Show the keys you typed so you can check or edit them. Keys from the environment or the keys file are never shown. Not saved.");
+        keysPanel.add(showKeysBox);
         for (String name : KeyNames.ALL) {
             JLabel label = new JLabel(" ");
             keyLabels.put(name, label);
@@ -237,6 +242,7 @@ final class FeedsPanel extends JPanel {
         add(keysPanel);
         add(javax.swing.Box.createVerticalGlue());
         customOnlyBox.addActionListener(e -> keyOptionsChanged());
+        showKeysBox.addActionListener(e -> showKeysChanged());
         rememberBox.addActionListener(e -> keyOptionsChanged());
         keysFileField.addActionListener(e -> applyKeysFile());
         applyKeysButton.setToolTipText("Use this keys file");
@@ -461,7 +467,10 @@ final class FeedsPanel extends JPanel {
     private void applyKey(String name) {
         JPasswordField field = keyFields.get(name);
         char[] typed = field.getPassword();
-        field.setText("");
+        boolean shown = showKeysBox.isSelected();
+        if (!shown) {
+            field.setText("");
+        }
         try {
             String value = new String(typed);
             if (value.isBlank()) {
@@ -470,13 +479,28 @@ final class FeedsPanel extends JPanel {
             keys.setCustom(name, value);
             keyMessage.setText(" ");
         } catch (IllegalArgumentException e) {
+            field.setText("");
             keyMessage.setText("Not a valid key: remove control characters");
             return;
         } finally {
             java.util.Arrays.fill(typed, '\0');
         }
+        if (shown) {
+            field.setText(keys.customValues().getOrDefault(name, ""));
+        }
         refreshKeys();
         keysChanged();
+    }
+
+    /** Fills the boxes with the typed keys (and shows their characters), or empties and masks them again. */
+    private void showKeysChanged() {
+        boolean show = showKeysBox.isSelected();
+        Map<String, String> typed = show ? keys.customValues() : Map.of();
+        for (Map.Entry<String, JPasswordField> e : keyFields.entrySet()) {
+            JPasswordField f = e.getValue();
+            f.setEchoChar(show ? (char) 0 : defaultEcho);
+            f.setText(typed.getOrDefault(e.getKey(), ""));
+        }
     }
 
     private void clearKey(String name) {

@@ -57,14 +57,16 @@ there is no toolbar button to find.)
 
   Both the environment and the file belong to the user who started TAKX, so a key set for one user is not seen by
   another. To use a different key just for TAKX, type it in the key's box and press **Apply**: the box empties at
-  once and the value is shown nowhere. **Clear** forgets it, and the environment and file apply again. Tick *Use my
+  once and the value is shown nowhere. To check or edit what you typed, tick **Show typed keys**: the boxes then show
+  the keys you typed (only those, never one from the environment or the file), editable, and stay filled after
+  Apply; unticking hides them again. That choice is never saved. **Clear** forgets it, and the environment and file apply again. Tick *Use my
   custom keys instead of the environment and file* to ignore those two sources for every key.
   Typed keys are forgotten when TAKX closes **unless** you tick *Remember custom keys on this computer*. Then they
   are kept in `~/.tak-feeds/custom-keys` in your own home folder (folder `rwx------`, file `rw-------`, so other
   users cannot read it). It is not encrypted, so anyone who can read your files can read it; unticking the box
   deletes the file. Nothing is ever put under `/opt` or in TAKX's shared project data, and the plugin's own
   settings never contain a key. **No feed uses these keys yet** (traffic, fires and ships arrive in later
-  slices); this is the part that finds and protects them. Key values are never shown, saved in the plugin's
+  slices); this is the part that finds and protects them. Key values are never shown (unless you tick Show typed keys), saved in the plugin's
   settings, or written to the log: they are masked in every error message.
 - Choices are saved two ways: through TAKX when it closes normally, and in the plugin's own file
   `~/.tak-feeds/settings.json` (your home folder, readable only by you), which is written within a few seconds of
