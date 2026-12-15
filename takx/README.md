@@ -229,6 +229,19 @@ Confirmed afterwards by the user (2026-12-15): the traffic and fire markers show
 
 Not checked: fire markers' stale expiry was not watched; the 10-minute-plus quota behaviour of TomTom over a full day.
 
+## Acceptance (slice 4: AIS ships, TAKX-CIV 5.8.0, tested 2026-12-15)
+
+Checked live with the real AISstream key in the environment, a gpsd position in Tampa Bay and a TAK Server.
+
+- Ticked `ais` with **Start**: the row shows `streaming` and ships appeared on the TAKX map within about a minute (aisstream is slow to answer, 10 to 30 seconds to connect). The log status line showed the ship event count growing.
+- A wrong key typed in the custom box and **Apply** gave a masked error on the `ais` row, retrying with growing gaps. **Clear** reconnected at once, without Stop/Start. **Stop** ended the stream. The ticked `ais` came back after a restart of TAKX.
+- The real AISstream key occurs 0 times in `takx.log`, the console output, `~/.tak-feeds/settings.json` and the TAKX project data. No plugin stack traces.
+- Found live: **aisstream sends its messages as binary WebSocket frames.** The first build ignored them (row said `streaming`, 0 ships). The WebSocket link now reads binary frames too, with tests for split frames and split multi-byte characters.
+- Found live: of the CoT ship types, only `a-n-S-X-M` (and `a-f-S-X-M`) draw as a ship in TAKX-CIV. `a-n-S-X` and `a-n-S-C-M` draw as plain blocks. Every ship is therefore sent as `a-n-S-X-M`, with the kind of ship (tug, cargo, ...) in the remarks.
+- Found live: ships and aircraft are both pink in TAKX-CIV. Affiliation only changes the shape of the frame, and a `<color>` tag in the detail is ignored. Only a team `<__group>` colours a marker, and then it draws as a plain dot without the ship icon, so ships are left pink with the boat icon.
+
+Not checked: the Windows reader for ships; the stale expiry of ship markers; the ship count over a long run (per-ship memory is not trimmed); ATAK on Android.
+
 ## Known limits
 
 - Aircraft, natural events, traffic, fires and ships so far. The weather feeds (alerts, observations, earthquakes) are still to come.
