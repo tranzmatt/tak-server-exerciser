@@ -3,7 +3,7 @@
 A TAKX desktop plugin that puts live public data on your map and/or sends it to your TAK Server, so a
 second client sees it. It is the TAKX counterpart of the Python/Docker tool in [`../feeds`](../feeds).
 
-Slice 1 (this version) has two feeds that need no API key: **aircraft** (adsb.lol) and **natural events**
+This version has two feeds that need no API key: **aircraft** (adsb.lol) and **natural events**
 (NASA EONET: wildfires, storms, volcanoes). Design: [`docs/superpowers/specs/2026-12-14-takx-plugin-design.md`](../docs/superpowers/specs/2026-12-14-takx-plugin-design.md).
 
 ## Requirements
@@ -33,14 +33,46 @@ there is no toolbar button to find.)
 - **Show on my map**: the data appears on this client's own map, as if it had arrived from the network.
 - **Send to server**: the same data is also sent to the connected TAK Server, so other clients see it.
   Both are on by default and independent. With no server connected, the map still works.
-- **Position**: *Client location* follows this client's own location (whatever it uses: its GPS plugin, gpsd,
-  a fixed point). *Pinned spot* uses a spot you choose, by typing latitude and longitude (press Enter) or by
-  pressing **Pick on map** and clicking the globe (dragging still pans; Esc or **Cancel pick** abandons it).
-  A pinned spot also shows as a marker and a radius ring on **your own map only**. **Clear** removes it and
-  goes back to the client location. If the client has no fix, the pinned spot is used if there is one.
+- **Position**: where the data is fetched around. Pick one source:
+  - *Client location*: follows this client's own location (whatever it uses: its GPS plugin, gpsd, a fixed point).
+  - *gpsd*: the plugin connects itself to the gpsd server you type (host and port, default `127.0.0.1:2947`) and
+    follows it. The line under it says `connected, no fix`, `fix`, or why it is `unreachable`. A fix older than
+    60 s counts as no fix, and the plugin reconnects by itself (1 s, doubling to 30 s). Only one gpsd connection is
+    open, and only while *gpsd* is the chosen source.
+  - *Pinned spot*: a spot you choose, by typing latitude and longitude (press Enter) or by pressing **Pick on
+    map** and clicking the globe (dragging still pans; Esc or **Cancel pick** abandons it). A pinned spot also shows
+    as a marker and a radius ring on **your own map only**. **Clear** removes it and goes back to the client location.
+  - If the chosen client or gpsd source has no fix, the pinned spot is used if there is one.
+  - Typed values (coordinates, gpsd host and port, keys file) take effect when you press that section's **Apply**
+    button (Enter in the field or leaving the field does the same). A field that is not valid turns red and nothing changes.
 - **Radius**: how far around the position to look, 1 to 2000 km (default 150).
 - **Feeds**: tick the ones you want; each shows its state, how many events it has sent, and its last error.
-- Choices are saved through TAKX. No API keys or passwords are ever saved or shown.
+- **API keys**: the section lists TomTom, FIRMS and AISstream and says where each key was found: `custom`,
+  `environment`, `keys file` or `missing`. A key is looked up in this order:
+  1. a key you typed into the panel (**custom**);
+  2. the environment (TAKX must have been started from a shell where it is set);
+  3. a keys file (default `~/.bashrc.keys`; change the path in the panel). The file is *read*, never run, and
+     only these three names are looked at: lines `NAME=value` and `export NAME=value`, with optional quotes and a
+     trailing `# comment`; anything needing shell expansion (`$(...)`, backticks, `${...}`) is ignored.
+
+  Both the environment and the file belong to the user who started TAKX, so a key set for one user is not seen by
+  another. To use a different key just for TAKX, type it in the key's box and press **Apply**: the box empties at
+  once and the value is shown nowhere. To check or edit what you typed, tick **Show typed keys**: the boxes then show
+  the keys you typed (only those, never one from the environment or the file), editable, and stay filled after
+  Apply; unticking hides them again. That choice is never saved. **Clear** forgets it, and the environment and file apply again. Tick *Use my
+  custom keys instead of the environment and file* to ignore those two sources for every key.
+  Typed keys are forgotten when TAKX closes **unless** you tick *Remember custom keys on this computer*. Then they
+  are kept in `~/.tak-feeds/custom-keys` in your own home folder (folder `rwx------`, file `rw-------`, so other
+  users cannot read it). It is not encrypted, so anyone who can read your files can read it; unticking the box
+  deletes the file. Nothing is ever put under `/opt` or in TAKX's shared project data, and the plugin's own
+  settings never contain a key. **No feed uses these keys yet** (traffic, fires and ships arrive in later
+  slices); this is the part that finds and protects them. Key values are never shown (unless you tick Show typed keys), saved in the plugin's
+  settings, or written to the log: they are masked in every error message.
+- Choices are saved two ways: through TAKX when it closes normally, and in the plugin's own file
+  `~/.tak-feeds/settings.json` (your home folder, readable only by you), which is written within a few seconds of
+  any change. The file means your choice (client, gpsd or pinned spot, the pin, the radius and the rest) is still
+  there if TAKX is killed or crashes, and it wins over TAKX's older copy. It holds no API keys or passwords; those
+  are never saved or shown.
 
 Every 60 seconds a line is written to `takx.log`: `tak-feeds: local=<n> server=<n> position=... feeds=...`.
 
@@ -124,10 +156,49 @@ has not been tried.
 the Python output. The server adds a `_flow-tags_` element and re-serialises the XML (no space before `/>`); that is
 the server, not the plugin. Byte-for-byte equality of what the plugin itself emits is covered by the golden tests.
 
-## Known limits (slice 1)
+## Acceptance (slice 2: gpsd and API keys, TAKX-CIV 5.8.0, tested 2026-12-15)
 
-- Only aircraft and natural events. No gpsd selection of its own (it follows the client's location), no API-key
-  settings, and none of the keyed feeds (traffic, fires, ships, weather, earthquakes) yet.
+Checked by eye in TAKX and against `takx.log` and the network connections on the machine running TAKX.
+
+| Check | Result |
+|---|---|
+| Choose **gpsd** with the test server's host and port: the line under it says `fix` and the position follows it | pass |
+| Wrong port: the line says `unreachable: ConnectException...` and the position falls back to the pinned spot | pass (log: `Pinned spot ...: gpsd has no fix [gpsd ...:2948: unreachable ...]`) |
+| Port back to the right one: it recovers by itself | pass (log: `gpsd ... [gpsd ...:2947: fix]`) |
+| Choose **Client location**: the gpsd line goes blank and the plugin's gpsd connection closes | pass (connections to gpsd went from 2 to 1; the other is TAKX's own location plugin) |
+| API keys: a key set in the environment reads `environment` | pass |
+| API keys: a key only in the keys file reads `keys file` | pass |
+| **Apply** buttons beside the pin, the gpsd host and port, and the keys file apply what was typed | pass |
+| The panel stays compact in a tall window (the Feeds box no longer takes the spare height) | pass |
+| No key value, real or dummy, in `takx.log` or TAKX's saved project data | pass (counted by comparing in a command, never printed) |
+| No errors from the plugin in `takx.log` | pass (the only ERROR lines were TAKX's own: a GL shader, a location provider not yet registered, map tiles) |
+
+**Not checked by eye:** a blank keys-file path returning to the default (covered by a unit test and by the panel
+test); a keys file that is unreadable or contains a shell expansion (unit tests only); restoring a saved gpsd
+choice after a normal close and reopen (unit tests only); TAKX 5.9.0 / Java 25.
+
+Found and fixed during this acceptance: pressing Enter in a field was the only way to apply it, so each now has an
+**Apply** button; and the Feeds box took most of a tall panel's height.
+
+### Acceptance (slice 2, custom keys and saved settings, 2026-12-15)
+
+Dummy key values only. File checks compared names, permissions and lengths, never values.
+
+| Check | Result |
+|---|---|
+| A key typed in a box and **Apply**'d empties the box and the row reads `custom`; **Clear** brings back `environment` | pass |
+| *Use my custom keys instead…* makes every untyped key read `missing` | pass |
+| Remember off: no `~/.tak-feeds/custom-keys` is created | pass |
+| Remember on: the file is `rw-------` in a `rwx------` folder, holds only the typed keys as `NAME=value`, and no value is in `takx.log`, `settings.json` or TAKX's project data | pass |
+| After a hard kill and restart, remembered keys come back (`2 remembered key(s) loaded`) | pass |
+| Unticking Remember deletes the file | pass |
+| **Show typed keys** shows only the keys you typed (editable, stays filled after Apply) and hides them again when unticked | pass |
+| gpsd chosen, TAKX killed (not closed) and restarted: gpsd is still selected | pass (this failed before the plugin kept its own `~/.tak-feeds/settings.json`) |
+
+## Known limits
+
+- Only aircraft and natural events so far. The weather, traffic, fire and ship feeds are still to come.
+- Remembered keys are a plain file readable only by you, not encrypted. There is no keychain or password vault support.
 - Not tried on TAKX 5.9.0 / Java 25.
 - Position follows one area; changes of less than 5% of the radius (at least 0.25 km) are ignored on purpose so
   GPS noise does not restart polling.

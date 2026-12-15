@@ -5,6 +5,8 @@ import io.github.tranzmatt.takfeeds.core.FeedStatus;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.Fix;
 import io.github.tranzmatt.takfeeds.core.Fmt;
+import io.github.tranzmatt.takfeeds.core.KeyNames;
+import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -20,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Supplier;
 import java.util.concurrent.Executors;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -28,6 +31,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JRadioButton;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
@@ -48,9 +52,14 @@ final class FeedsPanel extends JPanel {
     /**
      * What the panel asks of the rest of the plugin. {@code pick} starts picking a spot on the map (null if there
      * is no map to pick on); {@code cancelPick} abandons it; {@code pinStateChanged} runs, off the event thread,
-     * after the pin, radius or position mode changes.
+     * after the pin, radius or position mode changes. {@code gpsdStatus} gives the one-line gpsd state to show (it
+     * must not block); {@code gpsdChanged} runs, off the event thread, after the position mode or the gpsd host or
+     * port changes, so gpsd can be started, restarted or stopped. {@code keysChanged} runs, off the event thread,
+     * after the user sets or clears a typed key or changes the custom-only or remember choice (never when settings
+     * are merely loaded), so the plugin can save or delete the remembered keys.
      */
-    record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged) {}
+    record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged, Supplier<String> gpsdStatus,
+            Runnable gpsdChanged, Runnable keysChanged) {}
 
     private static final class Row {
         final JCheckBox box;
@@ -66,6 +75,7 @@ final class FeedsPanel extends JPanel {
     private final Settings settings;
     private final FeedController controller;
     private final PositionResolver position;
+    private final KeyResolver keys;
     private final Hooks hooks;
     private String pickPrompt;
     private final ExecutorService actions = Executors.newSingleThreadExecutor(r -> {
@@ -84,18 +94,36 @@ final class FeedsPanel extends JPanel {
     final JCheckBox sendServer = new JCheckBox("Send to server");
     final JRadioButton clientMode = new JRadioButton("Client location");
     final JRadioButton pinnedMode = new JRadioButton("Pinned spot");
+    final JRadioButton gpsdMode = new JRadioButton("gpsd");
+    final JTextField gpsdHostField = new JTextField(10);
+    final JTextField gpsdPortField = new JTextField(4);
+    final JLabel gpsdStatusLine = new JLabel(" ");
+    final JTextField keysFileField = new JTextField(14);
+    private final Map<String, JLabel> keyLabels = new LinkedHashMap<>();
+    private final Map<String, JPasswordField> keyFields = new LinkedHashMap<>();
+    private final char defaultEcho = new JPasswordField().getEchoChar();
+    private final Map<String, JButton> keyApplyButtons = new LinkedHashMap<>();
+    private final Map<String, JButton> keyClearButtons = new LinkedHashMap<>();
+    final JCheckBox customOnlyBox = new JCheckBox("<html>Use my custom keys instead<br>of the environment and file</html>");
+    final JCheckBox rememberBox = new JCheckBox("<html>Remember custom keys on<br>this computer</html>");
+    final JLabel keyMessage = new JLabel(" ");
+    final JCheckBox showKeysBox = new JCheckBox("Show typed keys");
     final JTextField latField = new JTextField(9);
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
     final JButton clearButton = new JButton("Clear");
+    final JButton applyPinButton = new JButton("Apply");
+    final JButton applyGpsdButton = new JButton("Apply");
+    final JButton applyKeysButton = new JButton("Apply");
     final JSpinner radius = new JSpinner(new SpinnerNumberModel(Settings.DEFAULT_RADIUS_KM, Settings.MIN_RADIUS_KM,
             Settings.MAX_RADIUS_KM, 10.0));
     final JLabel positionLine = new JLabel(" ");
 
-    FeedsPanel(Settings settings, FeedController controller, PositionResolver position, Hooks hooks) {
+    FeedsPanel(Settings settings, FeedController controller, PositionResolver position, KeyResolver keys, Hooks hooks) {
         this.settings = settings;
         this.controller = controller;
         this.position = position;
+        this.keys = keys;
         this.hooks = hooks;
         this.normalFieldColor = latField.getBackground();
 
@@ -114,11 +142,22 @@ final class FeedsPanel extends JPanel {
         JPanel where = titled("Position");
         ButtonGroup group = new ButtonGroup();
         group.add(clientMode);
+        group.add(gpsdMode);
         group.add(pinnedMode);
         JPanel modes = flow();
         modes.add(clientMode);
         modes.add(pinnedMode);
         where.add(modes);
+        JPanel gpsdRow = flow();
+        gpsdRow.add(gpsdMode);
+        gpsdRow.add(gpsdHostField);
+        gpsdRow.add(new JLabel(":"));
+        gpsdRow.add(gpsdPortField);
+        where.add(gpsdRow);
+        JPanel gpsdApplyRow = flow();
+        gpsdApplyRow.add(applyGpsdButton);
+        where.add(gpsdApplyRow);
+        where.add(gpsdStatusLine);
         JPanel coords = flow();
         coords.add(new JLabel("Lat"));
         coords.add(latField);
@@ -126,6 +165,7 @@ final class FeedsPanel extends JPanel {
         coords.add(lonField);
         where.add(coords);
         JPanel buttons = flow();
+        buttons.add(applyPinButton);
         buttons.add(pickButton);
         buttons.add(clearButton);
         where.add(buttons);
@@ -159,6 +199,65 @@ final class FeedsPanel extends JPanel {
         }
         add(feedsPanel);
 
+        JPanel keysPanel = titled("API keys");
+        keysPanel.add(new JLabel("Typed here, then environment, then file:"));
+        JPanel fileRow = flow();
+        fileRow.add(keysFileField);
+        fileRow.add(applyKeysButton);
+        keysPanel.add(fileRow);
+        customOnlyBox.setAlignmentX(LEFT_ALIGNMENT);
+        customOnlyBox.setToolTipText("Ignore the environment and the keys file for every key");
+        keysPanel.add(customOnlyBox);
+        rememberBox.setAlignmentX(LEFT_ALIGNMENT);
+        rememberBox.setToolTipText("Saved in ~/.tak-feeds/custom-keys, readable only by you. Off by default: typed keys are then forgotten when TAKX closes.");
+        keysPanel.add(rememberBox);
+        showKeysBox.setAlignmentX(LEFT_ALIGNMENT);
+        showKeysBox.setToolTipText("Show the keys you typed so you can check or edit them. Keys from the environment or the keys file are never shown. Not saved.");
+        keysPanel.add(showKeysBox);
+        for (String name : KeyNames.ALL) {
+            JLabel label = new JLabel(" ");
+            keyLabels.put(name, label);
+            label.setAlignmentX(LEFT_ALIGNMENT);
+            keysPanel.add(label);
+            JPasswordField field = new JPasswordField(10);
+            JButton apply = new JButton("Apply");
+            JButton clear = new JButton("Clear");
+            keyFields.put(name, field);
+            keyApplyButtons.put(name, apply);
+            keyClearButtons.put(name, clear);
+            field.setToolTipText("Type a key for " + displayName(name) + " and press Apply");
+            field.addActionListener(e -> applyKey(name));
+            apply.addActionListener(e -> applyKey(name));
+            clear.setToolTipText("Forget the typed key");
+            clear.addActionListener(e -> clearKey(name));
+            JPanel row = flow();
+            row.add(field);
+            row.add(apply);
+            row.add(clear);
+            keysPanel.add(row);
+        }
+        keyMessage.setForeground(new Color(180, 30, 30));
+        keyMessage.setAlignmentX(LEFT_ALIGNMENT);
+        keysPanel.add(keyMessage);
+        add(keysPanel);
+        add(javax.swing.Box.createVerticalGlue());
+        customOnlyBox.addActionListener(e -> keyOptionsChanged());
+        showKeysBox.addActionListener(e -> showKeysChanged());
+        rememberBox.addActionListener(e -> keyOptionsChanged());
+        keysFileField.addActionListener(e -> applyKeysFile());
+        applyKeysButton.setToolTipText("Use this keys file");
+        applyKeysButton.addActionListener(e -> applyKeysFile());
+        applyGpsdButton.setToolTipText("Use this gpsd host and port");
+        applyGpsdButton.addActionListener(e -> applyGpsd());
+        applyPinButton.setToolTipText("Pin the latitude and longitude typed above");
+        applyPinButton.addActionListener(e -> applyPin());
+        keysFileField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                applyKeysFile();
+            }
+        });
+
         pickButton.setEnabled(hooks.pick() != null);
         pickButton.addActionListener(e -> {
             if (pickPrompt != null) {
@@ -175,6 +274,35 @@ final class FeedsPanel extends JPanel {
         sendServer.addActionListener(e -> outputToggled("server", sendServer.isSelected()));
         clientMode.addActionListener(e -> modeChosen(PositionMode.CLIENT));
         pinnedMode.addActionListener(e -> modeChosen(PositionMode.PINNED));
+        gpsdMode.addActionListener(e -> modeChosen(PositionMode.GPSD));
+        DocumentListener recolorGpsd = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                recolorGpsdFields();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                recolorGpsdFields();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                recolorGpsdFields();
+            }
+        };
+        gpsdHostField.getDocument().addDocumentListener(recolorGpsd);
+        gpsdPortField.getDocument().addDocumentListener(recolorGpsd);
+        gpsdHostField.addActionListener(e -> applyGpsd());
+        gpsdPortField.addActionListener(e -> applyGpsd());
+        FocusAdapter applyGpsdOnLeave = new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                applyGpsd();
+            }
+        };
+        gpsdHostField.addFocusListener(applyGpsdOnLeave);
+        gpsdPortField.addFocusListener(applyGpsdOnLeave);
         radius.addChangeListener(e -> radiusChanged());
         DocumentListener recolor = new DocumentListener() {
             @Override
@@ -212,14 +340,27 @@ final class FeedsPanel extends JPanel {
         tick.start();
     }
 
+    /** A panel that never grows taller than it needs to, so spare height in a tall window is left empty below. */
+    @SuppressWarnings("serial") // a UI component that is never serialized
+    private static final class Compact extends JPanel {
+        Compact(java.awt.LayoutManager layout) {
+            super(layout);
+        }
+
+        @Override
+        public java.awt.Dimension getMaximumSize() {
+            return new java.awt.Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+    }
+
     private static JPanel flow() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        JPanel p = new Compact(new FlowLayout(FlowLayout.LEFT, 4, 2));
         p.setAlignmentX(LEFT_ALIGNMENT);
         return p;
     }
 
     private static JPanel titled(String title) {
-        JPanel p = new JPanel();
+        JPanel p = new Compact(null);
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
         p.setBorder(BorderFactory.createTitledBorder(title));
         p.setAlignmentX(LEFT_ALIGNMENT);
@@ -234,18 +375,30 @@ final class FeedsPanel extends JPanel {
         try {
             showLocal.setSelected(settings.localOutput());
             sendServer.setSelected(settings.serverOutput());
-            (settings.mode() == PositionMode.PINNED ? pinnedMode : clientMode).setSelected(true);
+            (switch (settings.mode()) {
+                case PINNED -> pinnedMode;
+                case GPSD -> gpsdMode;
+                case CLIENT -> clientMode;
+            }).setSelected(true);
+            gpsdHostField.setText(settings.gpsdHost());
+            gpsdPortField.setText(String.valueOf(settings.gpsdPort()));
+            keysFileField.setText(settings.keysFile());
+            customOnlyBox.setSelected(settings.customKeysOnly());
+            rememberBox.setSelected(settings.rememberKeys());
+            keysFileField.setBackground(normalFieldColor);
             latField.setText(settings.pinLat() == null ? "" : Fmt.fixed(settings.pinLat(), 6));
             lonField.setText(settings.pinLon() == null ? "" : Fmt.fixed(settings.pinLon(), 6));
             radius.setValue(settings.radiusKm());
             Set<String> enabled = settings.enabledFeeds();
             rows.forEach((name, row) -> row.box.setSelected(enabled.contains(name)));
             recolorFields();
+            recolorGpsdFields();
         } finally {
             loading = false;
         }
         refreshPosition();
         pinStateChanged();
+        gpsdChanged();
     }
 
     /** Updates the one-line description of where feeds are looking. */
@@ -266,8 +419,145 @@ final class FeedsPanel extends JPanel {
         }
     }
 
+    private void gpsdChanged() {
+        if (hooks.gpsdChanged() != null) {
+            off(hooks.gpsdChanged());
+        }
+    }
+
+    private void refreshGpsdStatus() {
+        String text = hooks.gpsdStatus() == null ? "" : hooks.gpsdStatus().get();
+        if (text == null || text.isBlank()) {
+            gpsdStatusLine.setText(" ");
+            gpsdStatusLine.setToolTipText(null);
+            return;
+        }
+        gpsdStatusLine.setText(text.length() > 50 ? text.substring(0, 47) + "..." : text);
+        gpsdStatusLine.setToolTipText(text);
+    }
+
+    private static String displayName(String key) {
+        return switch (key) {
+            case "TOMTOM_API_KEY" -> "TomTom";
+            case "FIRMS_MAP_KEY" -> "FIRMS";
+            case "AISSTREAM_API_KEY" -> "AISstream";
+            default -> key;
+        };
+    }
+
+    JPasswordField keyField(String key) {
+        return keyFields.get(key);
+    }
+
+    JButton applyKeyButton(String key) {
+        return keyApplyButtons.get(key);
+    }
+
+    JButton clearKeyButton(String key) {
+        return keyClearButtons.get(key);
+    }
+
+    private void keysChanged() {
+        if (hooks.keysChanged() != null) {
+            off(hooks.keysChanged());
+        }
+    }
+
+    /** Takes the typed key out of the field at once and gives it to the resolver. Blank does nothing. */
+    private void applyKey(String name) {
+        JPasswordField field = keyFields.get(name);
+        char[] typed = field.getPassword();
+        boolean shown = showKeysBox.isSelected();
+        if (!shown) {
+            field.setText("");
+        }
+        try {
+            String value = new String(typed);
+            if (value.isBlank()) {
+                return;
+            }
+            keys.setCustom(name, value);
+            keyMessage.setText(" ");
+        } catch (IllegalArgumentException e) {
+            field.setText("");
+            keyMessage.setText("Not a valid key: remove control characters");
+            return;
+        } finally {
+            java.util.Arrays.fill(typed, '\0');
+        }
+        if (shown) {
+            field.setText(keys.customValues().getOrDefault(name, ""));
+        }
+        refreshKeys();
+        keysChanged();
+    }
+
+    /** Fills the boxes with the typed keys (and shows their characters), or empties and masks them again. */
+    private void showKeysChanged() {
+        boolean show = showKeysBox.isSelected();
+        Map<String, String> typed = show ? keys.customValues() : Map.of();
+        for (Map.Entry<String, JPasswordField> e : keyFields.entrySet()) {
+            JPasswordField f = e.getValue();
+            f.setEchoChar(show ? (char) 0 : defaultEcho);
+            f.setText(typed.getOrDefault(e.getKey(), ""));
+        }
+    }
+
+    private void clearKey(String name) {
+        keyFields.get(name).setText("");
+        keyMessage.setText(" ");
+        keys.clearCustom(name);
+        refreshKeys();
+        keysChanged();
+    }
+
+    private void keyOptionsChanged() {
+        if (loading) {
+            return;
+        }
+        settings.setCustomKeysOnly(customOnlyBox.isSelected());
+        settings.setRememberKeys(rememberBox.isSelected());
+        refreshKeys();
+        keysChanged();
+    }
+
+    /** What the row for {@code key} says, for example {@code TomTom: environment}. Never the key itself. */
+    String keyStatusText(String key) {
+        return keyLabels.get(key).getText();
+    }
+
+    private void refreshKeys() {
+        for (Map.Entry<String, JLabel> e : keyLabels.entrySet()) {
+            String where = switch (keys.source(e.getKey())) {
+                case CUSTOM -> "custom";
+                case ENVIRONMENT -> "environment";
+                case FILE -> "keys file";
+                case MISSING -> "missing";
+            };
+            e.getValue().setText(displayName(e.getKey()) + ": " + where);
+        }
+    }
+
+    /** Applies the typed keys-file path: blank goes back to the default, a path with a control character is refused. */
+    private void applyKeysFile() {
+        if (loading) {
+            return;
+        }
+        try {
+            settings.setKeysFile(keysFileField.getText());
+            keysFileField.setText(settings.keysFile());
+            keysFileField.setBackground(normalFieldColor);
+        } catch (IllegalArgumentException e) {
+            keysFileField.setBackground(INVALID_COLOR);
+            return;
+        }
+        refreshKeys();
+    }
+
     private void refreshLive() {
         refreshPosition();
+        refreshGpsdStatus();
+        refreshKeys();
         startStop.setText(controller.running() ? "Stop" : "Start");
     }
 
@@ -365,6 +655,7 @@ final class FeedsPanel extends JPanel {
         refreshPosition();
         off(controller::pollNow);
         pinStateChanged();
+        gpsdChanged();
     }
 
     private void radiusChanged() {
@@ -391,6 +682,46 @@ final class FeedsPanel extends JPanel {
         boolean both = emptyLat && emptyLon;
         latField.setBackground(both || latOk() ? normalFieldColor : INVALID_COLOR);
         lonField.setBackground(both || lonOk() ? normalFieldColor : INVALID_COLOR);
+    }
+
+    private static boolean validGpsdHost(String host) {
+        try {
+            new Settings().setGpsd(host, Settings.DEFAULT_GPSD_PORT);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** The typed port, or -1 if it is not a plain whole number from 1 to 65535. */
+    private static int parseGpsdPort(String text) {
+        String t = text.strip();
+        if (!t.matches("\\d{1,5}")) {
+            return -1;
+        }
+        int port = Integer.parseInt(t);
+        return port >= 1 && port <= 65535 ? port : -1;
+    }
+
+    private void recolorGpsdFields() {
+        gpsdHostField.setBackground(validGpsdHost(gpsdHostField.getText().strip()) ? normalFieldColor : INVALID_COLOR);
+        gpsdPortField.setBackground(parseGpsdPort(gpsdPortField.getText()) > 0 ? normalFieldColor : INVALID_COLOR);
+    }
+
+    /** Applies the typed gpsd host and port if both are valid; otherwise leaves them alone and shows which is wrong. */
+    private void applyGpsd() {
+        if (loading) {
+            return;
+        }
+        recolorGpsdFields();
+        String host = gpsdHostField.getText().strip();
+        int port = parseGpsdPort(gpsdPortField.getText());
+        if (!validGpsdHost(host) || port < 0 || (host.equals(settings.gpsdHost()) && port == settings.gpsdPort())) {
+            return;
+        }
+        settings.setGpsd(host, port);
+        refreshPosition();
+        gpsdChanged();
     }
 
     /** Applies typed coordinates if both are valid; otherwise leaves the pin alone and shows which field is wrong. */
@@ -429,6 +760,7 @@ final class FeedsPanel extends JPanel {
         refreshPosition();
         off(controller::pollNow);
         pinStateChanged();
+        gpsdChanged();
     }
 
     private void clearPin() {
@@ -446,6 +778,7 @@ final class FeedsPanel extends JPanel {
         refreshPosition();
         off(controller::pollNow);
         pinStateChanged();
+        gpsdChanged();
     }
 
     /** Stops the panel's timer and worker. Call on the event thread when the panel is taken down. */

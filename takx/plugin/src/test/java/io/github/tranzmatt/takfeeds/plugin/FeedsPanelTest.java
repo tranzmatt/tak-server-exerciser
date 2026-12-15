@@ -14,6 +14,7 @@ import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
 import io.github.tranzmatt.takfeeds.core.FeedStatus;
 import io.github.tranzmatt.takfeeds.core.Fix;
+import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -72,18 +73,32 @@ class FeedsPanelTest {
     private FeedsPanel panel;
     private final List<String> changes = new CopyOnWriteArrayList<>();
     private final List<String> picks = new CopyOnWriteArrayList<>();
+    private final List<String> gpsdChanges = new CopyOnWriteArrayList<>();
+    private final List<String> keyChanges = new CopyOnWriteArrayList<>();
+    private volatile String gpsdText = "";
+    private static final String ENV_VALUE = "env-key-123456";
+    private static final String FILE_VALUE = "file-key-123456";
+    private final Map<String, String> env = new java.util.HashMap<>();
+    private KeyResolver keys;
 
     @BeforeEach
     void build() throws Exception {
         settings = new Settings();
+        // never read the developer's real keys file
+        settings.setKeysFile(NO_KEYS_FILE);
         adsb = new CountingFeed("adsb");
         eonet = new CountingFeed("eonet");
-        position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), m -> { });
+        position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), Optional::empty, m -> { });
         controller = new FeedController(List.of(adsb, eonet), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
-        SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position,
-                new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"))));
+        keys = new KeyResolver(settings, env::get);
+        SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position, keys,
+                new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"),
+                        () -> gpsdText, () -> gpsdChanges.add("gpsd"), () -> keyChanges.add("keys"))));
+        // loading the settings at start-up tells the plugin once, so a restored gpsd choice gets followed
+        await(() -> gpsdChanges.size() == 1, "the start-up gpsd sync");
+        gpsdChanges.clear();
     }
 
     @AfterEach
@@ -124,6 +139,427 @@ class FeedsPanelTest {
         }
     }
 
+    @Test
+    void choosingGpsdSelectsItAndTellsThePlugin() throws Exception {
+        edt(() -> panel.gpsdMode.doClick());
+        await(() -> settings.mode() == PositionMode.GPSD, "gpsd mode");
+        await(() -> gpsdChanges.size() == 1, "the plugin being told");
+    }
+
+    @Test
+    void leavingGpsdTellsThePluginSoItCanStopFollowing() throws Exception {
+        edt(() -> panel.gpsdMode.doClick());
+        await(() -> gpsdChanges.size() == 1, "told about choosing gpsd");
+        edt(() -> panel.clientMode.doClick());
+        await(() -> gpsdChanges.size() == 2, "told about leaving gpsd");
+        edt(() -> panel.gpsdMode.doClick());
+        await(() -> gpsdChanges.size() == 3, "told about choosing it again");
+        edt(() -> panel.clearButton.doClick());
+        await(() -> gpsdChanges.size() == 4, "told when Clear returns to the client location");
+    }
+
+    @Test
+    void aValidHostAndPortAreApplied() throws Exception {
+        edt(() -> {
+            panel.gpsdHostField.setText("gps.example.net");
+            panel.gpsdPortField.setText("2948");
+            panel.gpsdPortField.postActionEvent();
+        });
+        await(() -> settings.gpsdPort() == 2948 && settings.gpsdHost().equals("gps.example.net"), "gpsd choice stored");
+        await(() -> !gpsdChanges.isEmpty(), "the plugin being told");
+    }
+
+    @Test
+    void anInvalidPortTurnsRedAndChangesNothing() throws Exception {
+        for (String bad : new String[] {"0", "abc", "70000", "", "12 3", "-5"}) {
+            edt(() -> {
+                panel.gpsdPortField.setText(bad);
+                panel.gpsdPortField.postActionEvent();
+            });
+            edt(() -> assertEquals(FeedsPanel.INVALID_COLOR, panel.gpsdPortField.getBackground(), "port '" + bad + "'"));
+            assertEquals(2947, settings.gpsdPort());
+        }
+        Thread.sleep(100);
+        assertEquals(List.of(), gpsdChanges);
+        edt(() -> {
+            panel.gpsdPortField.setText("2947");
+            panel.gpsdPortField.postActionEvent();
+        });
+        edt(() -> assertTrue(!FeedsPanel.INVALID_COLOR.equals(panel.gpsdPortField.getBackground()), "a good port clears the red"));
+    }
+
+    @Test
+    void anInvalidHostTurnsRedAndChangesNothing() throws Exception {
+        for (String bad : new String[] {"", "   ", "a b"}) {
+            edt(() -> {
+                panel.gpsdHostField.setText(bad);
+                panel.gpsdHostField.postActionEvent();
+            });
+            edt(() -> assertEquals(FeedsPanel.INVALID_COLOR, panel.gpsdHostField.getBackground(), "host '" + bad + "'"));
+            assertEquals("127.0.0.1", settings.gpsdHost());
+        }
+        assertEquals(List.of(), gpsdChanges);
+    }
+
+    @Test
+    void gpsdModeAndServerAreShownFromRestoredSettings() throws Exception {
+        settings.setGpsd("far.example", 3000);
+        settings.setMode(PositionMode.GPSD);
+        edt(() -> panel.loadFromSettings());
+        edt(() -> {
+            assertTrue(panel.gpsdMode.isSelected());
+            assertEquals("far.example", panel.gpsdHostField.getText());
+            assertEquals("3000", panel.gpsdPortField.getText());
+        });
+    }
+
+    @Test
+    void theGpsdStatusIsShownAndLongOnesAreShortenedWithTheFullTextAsATooltip() throws Exception {
+        gpsdText = "gpsd 127.0.0.1:2947: fix";
+        await(() -> panel.gpsdStatusLine.getText().equals("gpsd 127.0.0.1:2947: fix"), "the status text");
+        String longText = "gpsd 192.0.2.10:2947: unreachable: ConnectException: Connection refused by the remote host";
+        gpsdText = longText;
+        await(() -> panel.gpsdStatusLine.getText().endsWith("..."), "a shortened status");
+        assertTrue(panel.gpsdStatusLine.getText().length() <= 50, panel.gpsdStatusLine.getText());
+        assertEquals(longText, panel.gpsdStatusLine.getToolTipText());
+    }
+
+    @Test
+    void eachKeyShowsWhereItWasFound() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("keys", ".txt");
+        try {
+            java.nio.file.Files.writeString(file, "FIRMS_MAP_KEY=" + FILE_VALUE + "\n");
+            env.put("TOMTOM_API_KEY", ENV_VALUE);
+            settings.setKeysFile(file.toString());
+            await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("environment")
+                    && panel.keyStatusText("FIRMS_MAP_KEY").endsWith("keys file")
+                    && panel.keyStatusText("AISSTREAM_API_KEY").endsWith("missing"), "the three sources");
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void typingAKeysFileAppliesItAndTheRowsFollow() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("keys", ".txt");
+        try {
+            java.nio.file.Files.writeString(file, "AISSTREAM_API_KEY=" + FILE_VALUE + "\n");
+            edt(() -> {
+                panel.keysFileField.setText(file.toString());
+                panel.keysFileField.postActionEvent();
+            });
+            assertEquals(file.toString(), settings.keysFile());
+            await(() -> panel.keyStatusText("AISSTREAM_API_KEY").endsWith("keys file"), "the row following the file");
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void aBlankKeysFileGoesBackToTheDefaultAndABadOneIsRefused() throws Exception {
+        settings.setKeysFile("/somewhere");
+        edt(() -> panel.loadFromSettings());
+        edt(() -> {
+            panel.keysFileField.setText("   ");
+            panel.keysFileField.postActionEvent();
+        });
+        assertEquals(Settings.DEFAULT_KEYS_FILE, settings.keysFile());
+        edt(() -> assertEquals(Settings.DEFAULT_KEYS_FILE, panel.keysFileField.getText()));
+        edt(() -> {
+            panel.keysFileField.setText("bad\u0007path");
+            panel.keysFileField.postActionEvent();
+        });
+        edt(() -> assertEquals(FeedsPanel.INVALID_COLOR, panel.keysFileField.getBackground()));
+        assertEquals(Settings.DEFAULT_KEYS_FILE, settings.keysFile());
+    }
+
+    @Test
+    void noKeyValueAppearsAnywhereInThePanel() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("keys", ".txt");
+        try {
+            java.nio.file.Files.writeString(file, "FIRMS_MAP_KEY=" + FILE_VALUE + "\n");
+            env.put("TOMTOM_API_KEY", ENV_VALUE);
+            settings.setKeysFile(file.toString());
+            keys.get("TOMTOM_API_KEY");
+            keys.get("FIRMS_MAP_KEY");
+            await(() -> panel.keyStatusText("FIRMS_MAP_KEY").endsWith("keys file"), "the rows to refresh");
+            StringBuilder everything = new StringBuilder();
+            edt(() -> collectText(panel, everything));
+            assertTrue(everything.length() > 100, "the walk found the panel's text");
+            assertTrue(!everything.toString().contains(ENV_VALUE) && !everything.toString().contains(FILE_VALUE), everything.toString());
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    private static void collectText(java.awt.Component c, StringBuilder out) {
+        if (c instanceof javax.swing.JLabel l) {
+            out.append(l.getText()).append('|');
+        }
+        if (c instanceof javax.swing.text.JTextComponent t) {
+            out.append(t.getText()).append('|');
+        }
+        if (c instanceof javax.swing.AbstractButton b) {
+            out.append(b.getText()).append('|');
+        }
+        if (c instanceof javax.swing.JComponent jc) {
+            out.append(jc.getToolTipText()).append('|');
+            if (jc.getAccessibleContext() != null) {
+                out.append(jc.getAccessibleContext().getAccessibleName()).append('|')
+                        .append(jc.getAccessibleContext().getAccessibleDescription()).append('|');
+            }
+        }
+        if (c instanceof java.awt.Container k) {
+            for (java.awt.Component child : k.getComponents()) {
+                collectText(child, out);
+            }
+        }
+    }
+
+    @Test
+    void theApplyButtonsDoWhatEnterDoes() throws Exception {
+        edt(() -> {
+            panel.latField.setText("28.5");
+            panel.lonField.setText("-81.4");
+            panel.applyPinButton.doClick();
+        });
+        await(() -> settings.pinLat() != null && settings.pinLat() == 28.5 && settings.pinLon() == -81.4, "the pin applied");
+
+        edt(() -> {
+            panel.gpsdHostField.setText("gps.example.net");
+            panel.gpsdPortField.setText("2948");
+            panel.applyGpsdButton.doClick();
+        });
+        await(() -> settings.gpsdPort() == 2948 && settings.gpsdHost().equals("gps.example.net"), "the gpsd choice applied");
+        await(() -> !gpsdChanges.isEmpty(), "the plugin being told about gpsd");
+
+        edt(() -> {
+            panel.keysFileField.setText("/some/keys");
+            panel.applyKeysButton.doClick();
+        });
+        assertEquals("/some/keys", settings.keysFile());
+    }
+
+    @Test
+    void anApplyButtonWithABadEntryChangesNothingAndShowsWhichFieldIsWrong() throws Exception {
+        edt(() -> {
+            panel.latField.setText("95");
+            panel.lonField.setText("-81.4");
+            panel.applyPinButton.doClick();
+            panel.gpsdPortField.setText("70000");
+            panel.applyGpsdButton.doClick();
+            panel.keysFileField.setText("bad\u0007path");
+            panel.applyKeysButton.doClick();
+        });
+        edt(() -> {
+            assertEquals(FeedsPanel.INVALID_COLOR, panel.latField.getBackground());
+            assertEquals(FeedsPanel.INVALID_COLOR, panel.gpsdPortField.getBackground());
+            assertEquals(FeedsPanel.INVALID_COLOR, panel.keysFileField.getBackground());
+        });
+        assertEquals(null, settings.pinLat());
+        assertEquals(2947, settings.gpsdPort());
+        assertEquals(NO_KEYS_FILE, settings.keysFile());
+        assertEquals(List.of(), gpsdChanges);
+    }
+
+    /** In a tall docked window the spare height must stay below the sections, not be handed to them. */
+    @Test
+    void sectionsKeepTheirOwnHeightInATallPanel() throws Exception {
+        int[] worst = {0};
+        String[] which = {""};
+        edt(() -> {
+            panel.setSize(300, 1400);
+            layoutAll(panel);
+            for (java.awt.Component c : panel.getComponents()) {
+                int extra = c.getHeight() - c.getPreferredSize().height;
+                if (c instanceof javax.swing.JPanel && extra > worst[0]) {
+                    worst[0] = extra;
+                    which[0] = c instanceof javax.swing.JComponent jc && jc.getBorder() instanceof javax.swing.border.TitledBorder tb
+                            ? tb.getTitle() : c.getClass().getSimpleName();
+                }
+            }
+        });
+        assertTrue(worst[0] <= 2, "'" + which[0] + "' was stretched by " + worst[0] + " px in a tall panel");
+    }
+
+    private static void layoutAll(java.awt.Container c) {
+        c.doLayout();
+        for (java.awt.Component k : c.getComponents()) {
+            if (k instanceof java.awt.Container sub) {
+                layoutAll(sub);
+            }
+        }
+    }
+
+    // ---- custom keys typed into the panel ----------------------------------------------------------------------
+
+    private static final String NO_KEYS_FILE =
+            java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "tak-feeds-test-no-such-keys-file").toString();
+    private static final String TYPED = "typed-key-123456";
+
+    private void type(String key, String value) throws Exception {
+        edt(() -> panel.keyField(key).setText(value));
+    }
+
+    @Test
+    void applyingATypedKeySetsItAndEmptiesTheField() throws Exception {
+        type("TOMTOM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> keys.source("TOMTOM_API_KEY") == KeyResolver.Source.CUSTOM, "the key being set");
+        assertEquals(java.util.Optional.of(TYPED), keys.get("TOMTOM_API_KEY"));
+        edt(() -> {
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length, "the field is emptied at once");
+            assertTrue(panel.keyStatusText("TOMTOM_API_KEY").endsWith("custom"), panel.keyStatusText("TOMTOM_API_KEY"));
+        });
+        await(() -> keyChanges.size() == 1, "the plugin being told");
+    }
+
+    @Test
+    void enterInTheKeyFieldAppliesToo() throws Exception {
+        type("FIRMS_MAP_KEY", TYPED);
+        edt(() -> panel.keyField("FIRMS_MAP_KEY").postActionEvent());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.CUSTOM, "the key being set");
+    }
+
+    @Test
+    void clearingATypedKeyBringsBackWhereverItWasBefore() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        type("TOMTOM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> keys.source("TOMTOM_API_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> panel.clearKeyButton("TOMTOM_API_KEY").doClick());
+        await(() -> keys.source("TOMTOM_API_KEY") == KeyResolver.Source.ENVIRONMENT, "the environment again");
+        await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("environment"), "the row to say so");
+        await(() -> keyChanges.size() == 2, "the plugin being told twice");
+    }
+
+    @Test
+    void aBlankApplyChangesNothing() throws Exception {
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        type("TOMTOM_API_KEY", "   ");
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        Thread.sleep(150);
+        assertEquals(KeyResolver.Source.MISSING, keys.source("TOMTOM_API_KEY"));
+        assertEquals(List.of(), keyChanges);
+    }
+
+    @Test
+    void aRejectedKeyIsNotStoredAndTheMessageDoesNotEchoIt() throws Exception {
+        type("TOMTOM_API_KEY", "distinctive\u0007value");
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        edt(() -> {
+            assertTrue(!panel.keyMessage.getText().isBlank(), "the user is told why");
+            assertTrue(!panel.keyMessage.getText().contains("distinctive"), panel.keyMessage.getText());
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length, "the rejected value is not left in the field either");
+        });
+        assertEquals(KeyResolver.Source.MISSING, keys.source("TOMTOM_API_KEY"));
+        assertEquals(List.of(), keyChanges);
+    }
+
+    @Test
+    void theCustomOnlyAndRememberBoxesChangeTheSettingsAndTellThePlugin() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("environment"), "the environment row");
+        edt(() -> panel.customOnlyBox.doClick());
+        await(() -> settings.customKeysOnly(), "custom only");
+        await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("missing"), "the row ignoring the environment");
+        edt(() -> panel.rememberBox.doClick());
+        await(() -> settings.rememberKeys(), "remember");
+        await(() -> keyChanges.size() == 2, "the plugin being told for each box");
+        edt(() -> panel.customOnlyBox.doClick());
+        await(() -> !settings.customKeysOnly(), "custom only off");
+    }
+
+    @Test
+    void theBoxesShowRestoredSettings() throws Exception {
+        settings.setCustomKeysOnly(true);
+        settings.setRememberKeys(true);
+        edt(() -> panel.loadFromSettings());
+        edt(() -> {
+            assertTrue(panel.customOnlyBox.isSelected());
+            assertTrue(panel.rememberBox.isSelected());
+        });
+    }
+
+    @Test
+    void noTypedValueAppearsAnywhereInThePanelOnceApplied() throws Exception {
+        type("AISSTREAM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("AISSTREAM_API_KEY").doClick());
+        await(() -> panel.keyStatusText("AISSTREAM_API_KEY").endsWith("custom"), "the row");
+        StringBuilder everything = new StringBuilder();
+        edt(() -> collectText(panel, everything));
+        assertTrue(everything.length() > 100);
+        assertTrue(!everything.toString().contains(TYPED), "the typed value must not be shown anywhere");
+    }
+
+    // ---- revealing typed keys ---------------------------------------------------------------------------------
+
+    @Test
+    void showRevealsOnlyTheKeysTheUserTypedAndHidingEmptiesTheBoxesAgain() throws Exception {
+        env.put("TOMTOM_API_KEY", ENV_VALUE);
+        type("AISSTREAM_API_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("AISSTREAM_API_KEY").doClick());
+        await(() -> keys.source("AISSTREAM_API_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> {
+            assertEquals(0, panel.keyField("AISSTREAM_API_KEY").getPassword().length, "hidden until asked for");
+            panel.showKeysBox.doClick();
+        });
+        edt(() -> {
+            assertEquals(TYPED, new String(panel.keyField("AISSTREAM_API_KEY").getPassword()));
+            assertEquals((char) 0, panel.keyField("AISSTREAM_API_KEY").getEchoChar(), "the characters are readable");
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length, "an environment value is never revealed");
+            assertEquals(0, panel.keyField("FIRMS_MAP_KEY").getPassword().length);
+            panel.showKeysBox.doClick();
+        });
+        edt(() -> {
+            assertEquals(0, panel.keyField("AISSTREAM_API_KEY").getPassword().length, "hidden again");
+            assertTrue(panel.keyField("AISSTREAM_API_KEY").getEchoChar() != 0, "masked again");
+        });
+        assertEquals(java.util.Optional.of(TYPED), keys.get("AISSTREAM_API_KEY"), "hiding does not forget the key");
+    }
+
+    @Test
+    void aShownKeyCanBeEditedAndAppliedAndStaysVisible() throws Exception {
+        type("FIRMS_MAP_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> panel.showKeysBox.doClick());
+        edt(() -> panel.keyField("FIRMS_MAP_KEY").setText("  " + TYPED + "-fixed "));
+        edt(() -> panel.applyKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.get("FIRMS_MAP_KEY").equals(java.util.Optional.of(TYPED + "-fixed")), "the edited key");
+        edt(() -> assertEquals(TYPED + "-fixed", new String(panel.keyField("FIRMS_MAP_KEY").getPassword()), "shown, trimmed"));
+    }
+
+    @Test
+    void clearingWhileShownEmptiesTheBoxAndForgetsTheKey() throws Exception {
+        type("FIRMS_MAP_KEY", TYPED);
+        edt(() -> panel.applyKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.CUSTOM, "the typed key");
+        edt(() -> panel.showKeysBox.doClick());
+        edt(() -> panel.clearKeyButton("FIRMS_MAP_KEY").doClick());
+        await(() -> keys.source("FIRMS_MAP_KEY") == KeyResolver.Source.MISSING, "the key forgotten");
+        edt(() -> assertEquals(0, panel.keyField("FIRMS_MAP_KEY").getPassword().length));
+    }
+
+    @Test
+    void aRejectedKeyIsNotLeftVisibleEither() throws Exception {
+        edt(() -> panel.showKeysBox.doClick());
+        type("TOMTOM_API_KEY", "distinctive\u0007value");
+        edt(() -> panel.applyKeyButton("TOMTOM_API_KEY").doClick());
+        edt(() -> {
+            assertEquals(0, panel.keyField("TOMTOM_API_KEY").getPassword().length);
+            assertTrue(!panel.keyMessage.getText().contains("distinctive"));
+        });
+    }
+
+    @Test
+    void theShowChoiceIsNeverASavedSetting() throws Exception {
+        String before = settings.toJson();
+        edt(() -> panel.showKeysBox.doClick());
+        assertEquals(before, settings.toJson());
+        assertTrue(!panel.showKeysBox.getText().isBlank());
+    }
+
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
     @Test
     void everyRowFitsANarrowDockedPanel() throws Exception {
@@ -161,7 +597,7 @@ class FeedsPanelTest {
         custom.setRadiusKm(40);
         custom.setEnabledFeeds(List.of("eonet"));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new FeedsPanel.Hooks(null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new KeyResolver(custom, env::get), new FeedsPanel.Hooks(null, null, null, null, null, null)));
         assertFalse(p[0].showLocal.isSelected());
         assertTrue(p[0].sendServer.isSelected());
         assertTrue(p[0].pinnedMode.isSelected());
@@ -332,7 +768,7 @@ class FeedsPanelTest {
         List<String> before = new ArrayList<>();
         Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new FeedsPanel.Hooks(null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new KeyResolver(new Settings(), env::get), new FeedsPanel.Hooks(null, null, null, null, null, null)));
         edt(() -> p[0].startStop.doClick());
         await(controller::running, "started by the second panel");
         controller.stop();

@@ -20,9 +20,13 @@ import io.github.tranzmatt.takfeeds.core.ControllerOptions;
 import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
 import io.github.tranzmatt.takfeeds.core.FeedOptions;
+import io.github.tranzmatt.takfeeds.core.GpsdFollower;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.HttpSource;
 import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
+import io.github.tranzmatt.takfeeds.core.KeyResolver;
+import io.github.tranzmatt.takfeeds.core.KeyVault;
+import io.github.tranzmatt.takfeeds.core.SettingsAutoSaver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -63,9 +67,16 @@ public class TakFeedsPlugin extends AAppPlugin {
     private final IGlobeManager globes;
     private final ITakServerConnectionManager servers;
     private final Settings settings = new Settings();
+    /** The plugin's own copy of the settings, in this user's home: it survives TAKX being killed instead of closed. */
+    private final SettingsAutoSaver saver = new SettingsAutoSaver(settings,
+            java.nio.file.Path.of(System.getProperty("user.home"), ".tak-feeds", "settings.json"));
+    private final KeyResolver keys = new KeyResolver(settings, System::getenv);
+    /** Typed keys the user chose to remember: this operating-system user's own folder, never a shared one. */
+    private final KeyVault vault = new KeyVault(java.nio.file.Path.of(System.getProperty("user.home"), ".tak-feeds", "custom-keys"));
     private FeedsPanel panel;
     private FeedController controller;
     private PositionResolver position;
+    private GpsdFollower gpsd;
     private LocalMapSink localSink;
     private ServerSink serverSink;
     private MapPicker picker;
@@ -85,7 +96,11 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void start() {
-        position = new PositionResolver(settings, new ClientLocationSource(location), msg -> LOG.info("tak-feeds: {}", msg));
+        if (saver.loadInto()) {
+            LOG.info("tak-feeds: settings loaded from the saved file");
+        }
+        gpsd = new GpsdFollower(settings, Clock.systemUTC());
+        position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg));
         localSink = new LocalMapSink(receiver);
         serverSink = new ServerSink(commo, servers);
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
@@ -103,12 +118,13 @@ public class TakFeedsPlugin extends AAppPlugin {
             controller.setFeedEnabled(name, settings.enabledFeeds().contains(name));
         }
 
+        loadRememberedKeys();
         FeedController built = controller;
         PositionResolver resolver = position;
         picker = new MapPicker(globes);
         overlay = new PinOverlay(localSink);
-        panel = new FeedsPanel(settings, built, resolver,
-                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay));
+        panel = new FeedsPanel(settings, built, resolver, keys,
+                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync, this::keysChanged));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
                 .setIcon(ICON_URL)
@@ -121,6 +137,8 @@ public class TakFeedsPlugin extends AAppPlugin {
             return t;
         });
         scheduler.scheduleWithFixedDelay(this::logStatus, 60, 60, TimeUnit.SECONDS);
+        // first save after TAKX has had time to hand its own copy back, then whenever something changed
+        scheduler.scheduleWithFixedDelay(saver::saveIfChanged, 10, 3, TimeUnit.SECONDS);
         LOG.info("tak-feeds started");
     }
 
@@ -162,6 +180,14 @@ public class TakFeedsPlugin extends AAppPlugin {
         }
     }
 
+    private void closeGpsd() {
+        GpsdFollower g = gpsd;
+        gpsd = null;
+        if (g != null) {
+            g.close();
+        }
+    }
+
     private void takeDownMapHelpers() {
         MapPicker mapPicker = picker;
         picker = null;
@@ -177,8 +203,9 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     private void logStatus() {
         try {
-            LOG.info("tak-feeds: local={} (refused {}) server={} position={} feeds={}", localSink.sent(), localSink.failed(),
-                    serverSink.sent(), position.describe(), controller.status());
+            String gpsdText = gpsd.statusText();
+            LOG.info("tak-feeds: local={} (refused {}) server={} position={}{} feeds={}", localSink.sent(), localSink.failed(),
+                    serverSink.sent(), position.describe(), gpsdText.isEmpty() ? "" : " [" + gpsdText + "]", controller.status());
         } catch (RuntimeException e) {
             LOG.warn("tak-feeds: status line failed", e);
         }
@@ -186,6 +213,7 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void stop() {
+        saver.saveIfChanged();
         if (scheduler != null) {
             scheduler.shutdownNow();
             scheduler = null;
@@ -195,6 +223,7 @@ public class TakFeedsPlugin extends AAppPlugin {
             controller = null;
         }
         takeDownMapHelpers();
+        closeGpsd();
         if (panel != null) {
             panel.dispose();
             ui.removeComponent(panel);
@@ -203,16 +232,50 @@ public class TakFeedsPlugin extends AAppPlugin {
         LOG.info("tak-feeds stopped");
     }
 
+    /** If the user asked to remember typed keys, brings them back from this user's own file. Values are never logged. */
+    private void loadRememberedKeys() {
+        if (!settings.rememberKeys()) {
+            return;
+        }
+        int n = 0;
+        for (var e : vault.load().entrySet()) {
+            try {
+                keys.setCustom(e.getKey(), e.getValue());
+                n++;
+            } catch (IllegalArgumentException ignored) {
+                // a damaged line in the file; skip it
+            }
+        }
+        LOG.info("tak-feeds: " + n + " remembered key(s) loaded");
+    }
+
+    /** A typed key or the remember choice changed: keep the file in step, or remove it if remembering is off. */
+    private void keysChanged() {
+        try {
+            if (settings.rememberKeys()) {
+                vault.save(keys.customValues());
+            } else {
+                vault.delete();
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("tak-feeds: could not update the remembered keys: " + io.github.tranzmatt.takfeeds.core.Secrets.redact(e.getMessage()));
+        }
+    }
+
     /** TAKX saves this with its own settings and hands it back through {@link #restore}. */
     @Override
     public String store() {
+        saver.saveIfChanged();
         return settings.toJson();
     }
 
     @Override
     public void restore(String saved) {
         settings.apply(Settings.fromJson(saved));
-        LOG.info("tak-feeds: settings restored");
+        // the plugin's own file is at least as recent as TAKX's copy, so it wins when there is one
+        boolean own = saver.loadInto();
+        LOG.info("tak-feeds: settings restored" + (own ? " (from the saved file)" : ""));
+        loadRememberedKeys();
         FeedsPanel shown = panel;
         if (shown != null) {
             javax.swing.SwingUtilities.invokeLater(shown::loadFromSettings);
@@ -222,5 +285,6 @@ public class TakFeedsPlugin extends AAppPlugin {
     @Override
     public void shutdown() {
         takeDownMapHelpers();
+        closeGpsd();
     }
 }

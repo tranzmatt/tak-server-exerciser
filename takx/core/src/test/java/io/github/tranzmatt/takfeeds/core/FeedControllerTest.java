@@ -193,6 +193,47 @@ class FeedControllerTest {
     }
 
     @Test
+    void aSecretInAFeedErrorNeverReachesTheStatus() {
+        Secrets.register("feed-secret-123456");
+        FakeFeed f = new FakeFeed("f", Duration.ofMillis(40), (a, n) -> {
+            throw new IOException("GET https://h/api/feed-secret-123456/x?key=other-value failed");
+        });
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMillis(40)), FAST_SEND);
+        c.start();
+        await(() -> c.status().get("f").lastError() != null, 3000, "the error");
+        String e = c.status().get("f").lastError();
+        assertTrue(e.contains("***") && !e.contains("feed-secret-123456") && !e.contains("other-value"), e);
+    }
+
+    @Test
+    void aSecretInASinkErrorNeverReachesTheStatus() {
+        Secrets.register("sink-secret-123456");
+        FakeFeed f = new FakeFeed("f", Duration.ofMillis(40), (a, n) -> List.of(ev("u")));
+        CotSink leaky = new CotSink() {
+            @Override
+            public String name() {
+                return "server";
+            }
+
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public void send(String xml) throws IOException {
+                throw new IOException("rejected sink-secret-123456");
+            }
+        };
+        FeedController c = controller(List.of(f), () -> List.of(A1), Map.of("f", Duration.ofMillis(40)), FAST_SEND);
+        c.addSink(leaky);
+        c.start();
+        await(() -> c.status().get("f").lastError() != null, 3000, "the sink error");
+        String e = c.status().get("f").lastError();
+        assertTrue(e.contains("server") && e.contains("***") && !e.contains("sink-secret-123456"), e);
+    }
+
+    @Test
     void garbageFromFeedDoesNotKillScheduler() {
         FakeFeed f = new FakeFeed("f", Duration.ofMillis(40), (a, n) -> {
             if (n == 1) {
