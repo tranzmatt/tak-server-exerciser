@@ -140,6 +140,30 @@ has not been tried.
 the Python output. The server adds a `_flow-tags_` element and re-serialises the XML (no space before `/>`); that is
 the server, not the plugin. Byte-for-byte equality of what the plugin itself emits is covered by the golden tests.
 
+## Acceptance (slice 2: gpsd and API keys, TAKX-CIV 5.8.0, tested 2026-12-15)
+
+Checked by eye in TAKX and against `takx.log` and the network connections on the machine running TAKX.
+
+| Check | Result |
+|---|---|
+| Choose **gpsd** with the test server's host and port: the line under it says `fix` and the position follows it | pass |
+| Wrong port: the line says `unreachable: ConnectException...` and the position falls back to the pinned spot | pass (log: `Pinned spot ...: gpsd has no fix [gpsd ...:2948: unreachable ...]`) |
+| Port back to the right one: it recovers by itself | pass (log: `gpsd ... [gpsd ...:2947: fix]`) |
+| Choose **Client location**: the gpsd line goes blank and the plugin's gpsd connection closes | pass (connections to gpsd went from 2 to 1; the other is TAKX's own location plugin) |
+| API keys: a key set in the environment reads `environment` | pass |
+| API keys: a key only in the keys file reads `keys file` | pass |
+| **Apply** buttons beside the pin, the gpsd host and port, and the keys file apply what was typed | pass |
+| The panel stays compact in a tall window (the Feeds box no longer takes the spare height) | pass |
+| No key value, real or dummy, in `takx.log` or TAKX's saved project data | pass (counted by comparing in a command, never printed) |
+| No errors from the plugin in `takx.log` | pass (the only ERROR lines were TAKX's own: a GL shader, a location provider not yet registered, map tiles) |
+
+**Not checked by eye:** a blank keys-file path returning to the default (covered by a unit test and by the panel
+test); a keys file that is unreadable or contains a shell expansion (unit tests only); restoring a saved gpsd
+choice after a normal close and reopen (unit tests only); TAKX 5.9.0 / Java 25.
+
+Found and fixed during this acceptance: pressing Enter in a field was the only way to apply it, so each now has an
+**Apply** button; and the Feeds box took most of a tall panel's height.
+
 ## Known limits
 
 - Only aircraft and natural events so far. The weather, traffic, fire and ship feeds are still to come.
