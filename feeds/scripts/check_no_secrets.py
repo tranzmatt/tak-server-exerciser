@@ -29,6 +29,9 @@ ASSIGN = re.compile(r"""(?i)\b[A-Z0-9_]*(?:API_?KEY|MAP_?KEY|TOKEN|SECRET|PASSWO
 ENV_NAME = re.compile(r"^[A-Z_]+$")  # a value that is just an upper-case name is an env var name, not a secret
 PLACEHOLDER = re.compile(r"(?i)your|example|placeholder|changeme|xxxx|\.\.\.|<|\$\{?[A-Za-z_]|env|none|null|dummy|fake")
 MIN_SECRET_LEN = 8
+# Published defaults that are documented on purpose (TAK Server's stock keystore password), so they are
+# not secrets. A password you choose yourself is still caught.
+PUBLIC_DEFAULTS = {"atakatak"}
 SECRET_ENV = re.compile(r"(?i)(API_?KEY|MAP_?KEY|TOKEN|SECRET|PASSWORD|PASSWD)$")
 
 
@@ -45,7 +48,7 @@ def known_secrets() -> dict[str, str]:
             m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=[\"']?([^\"'\s#]+)", line)
             if m and SECRET_ENV.search(m.group(1)) and len(m.group(2)) >= MIN_SECRET_LEN:
                 found[m.group(1)] = m.group(2)
-    return found
+    return {k: v for k, v in found.items() if v not in PUBLIC_DEFAULTS}
 
 
 def scan_file(path: str, text: str | None, secrets: dict[str, str]) -> list[str]:
