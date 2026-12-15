@@ -27,7 +27,7 @@ class ResolverWithControllerTest {
         AtomicInteger reads = new AtomicInteger();
         // every read of the client position differs by about a metre, as a real GPS does
         PositionSource jittery = () -> Optional.of(new Fix(27.9506 + reads.incrementAndGet() * 1e-5, -82.4572));
-        PositionResolver resolver = new PositionResolver(new Settings(), jittery, m -> { });
+        PositionResolver resolver = new PositionResolver(new Settings(), jittery, Optional::empty, m -> { });
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         FakeFeed feed = new FakeFeed("f", Duration.ofSeconds(30), (areas, call) -> {

@@ -85,7 +85,7 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void start() {
-        position = new PositionResolver(settings, new ClientLocationSource(location), msg -> LOG.info("tak-feeds: {}", msg));
+        position = new PositionResolver(settings, new ClientLocationSource(location), java.util.Optional::empty, msg -> LOG.info("tak-feeds: {}", msg));
         localSink = new LocalMapSink(receiver);
         serverSink = new ServerSink(commo, servers);
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);

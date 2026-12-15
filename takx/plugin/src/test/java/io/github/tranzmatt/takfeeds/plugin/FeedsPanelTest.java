@@ -78,7 +78,7 @@ class FeedsPanelTest {
         settings = new Settings();
         adsb = new CountingFeed("adsb");
         eonet = new CountingFeed("eonet");
-        position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), m -> { });
+        position = new PositionResolver(settings, () -> Optional.of(new Fix(27.95, -82.46)), Optional::empty, m -> { });
         controller = new FeedController(List.of(adsb, eonet), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));

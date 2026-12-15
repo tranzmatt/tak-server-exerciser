@@ -19,6 +19,8 @@ public final class Settings {
     public static final double DEFAULT_RADIUS_KM = 150.0;
     public static final double MAX_SEND_RATE = 1000.0;
     public static final double DEFAULT_SEND_RATE = 50.0;
+    public static final String DEFAULT_GPSD_HOST = "127.0.0.1";
+    public static final int DEFAULT_GPSD_PORT = 2947;
 
     private boolean localOutput = true;
     private boolean serverOutput = true;
@@ -27,6 +29,8 @@ public final class Settings {
     private double radiusKm = DEFAULT_RADIUS_KM;
     private Set<String> enabledFeeds = new LinkedHashSet<>(Feeds.names());
     private double sendRate = DEFAULT_SEND_RATE;
+    private String gpsdHost = DEFAULT_GPSD_HOST;
+    private int gpsdPort = DEFAULT_GPSD_PORT;
 
     public synchronized boolean localOutput() {
         return localOutput;
@@ -105,6 +109,45 @@ public final class Settings {
         this.enabledFeeds = kept;
     }
 
+    public synchronized String gpsdHost() {
+        return gpsdHost;
+    }
+
+    public synchronized int gpsdPort() {
+        return gpsdPort;
+    }
+
+    /**
+     * Chooses the gpsd server. Throws {@link IllegalArgumentException}, changing nothing, unless the host is a
+     * non-blank name of at most 253 characters without whitespace and the port is 1 to 65535.
+     */
+    public synchronized void setGpsd(String host, int port) {
+        if (!validGpsdHost(host)) {
+            throw new IllegalArgumentException("not a valid gpsd host");
+        }
+        if (!validGpsdPort(port)) {
+            throw new IllegalArgumentException("gpsd port must be 1 to 65535");
+        }
+        this.gpsdHost = host;
+        this.gpsdPort = port;
+    }
+
+    private static boolean validGpsdHost(String host) {
+        if (host == null || host.isEmpty() || host.length() > 253) {
+            return false;
+        }
+        for (int i = 0; i < host.length(); i++) {
+            if (Character.isWhitespace(host.charAt(i)) || Character.isISOControl(host.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean validGpsdPort(int port) {
+        return port >= 1 && port <= 65535;
+    }
+
     public synchronized double sendRate() {
         return sendRate;
     }
@@ -129,6 +172,8 @@ public final class Settings {
             this.radiusKm = copy.radiusKm;
             this.enabledFeeds = copy.enabledFeeds;
             this.sendRate = copy.sendRate;
+            this.gpsdHost = copy.gpsdHost;
+            this.gpsdPort = copy.gpsdPort;
         }
     }
 
@@ -142,6 +187,8 @@ public final class Settings {
         m.put("radiusKm", radiusKm);
         m.put("enabledFeeds", new ArrayList<>(enabledFeeds));
         m.put("sendRate", sendRate);
+        m.put("gpsdHost", gpsdHost);
+        m.put("gpsdPort", gpsdPort);
         return Json.write(m);
     }
 
@@ -201,6 +248,13 @@ public final class Settings {
         Double rate = Json.num(m.get("sendRate"));
         if (rate != null && rate > 0 && rate <= MAX_SEND_RATE) {
             s.sendRate = rate;
+        }
+        if (m.get("gpsdHost") instanceof String host && validGpsdHost(host)) {
+            s.gpsdHost = host;
+        }
+        Double port = Json.num(m.get("gpsdPort"));
+        if (port != null && port == Math.rint(port) && validGpsdPort((int) Math.min(port, Integer.MAX_VALUE))) {
+            s.gpsdPort = (int) Math.rint(port);
         }
         return s;
     }

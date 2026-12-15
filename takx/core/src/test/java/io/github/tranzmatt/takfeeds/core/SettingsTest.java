@@ -151,4 +151,54 @@ class SettingsTest {
         live.apply(new Settings());
         assertDefaults(live);
     }
+
+    @Test
+    void gpsdDefaultsToTheLocalMachine() {
+        Settings s = new Settings();
+        assertEquals("127.0.0.1", s.gpsdHost());
+        assertEquals(2947, s.gpsdPort());
+    }
+
+    @Test
+    void gpsdChoiceSurvivesAJsonRoundTrip() {
+        Settings s = new Settings();
+        s.setGpsd("gps.example.net", 2948);
+        s.setMode(PositionMode.GPSD);
+        Settings back = Settings.fromJson(s.toJson());
+        assertEquals("gps.example.net", back.gpsdHost());
+        assertEquals(2948, back.gpsdPort());
+        assertEquals(PositionMode.GPSD, back.mode());
+    }
+
+    @Test
+    void anInvalidGpsdChoiceIsRejectedAndChangesNothing() {
+        Settings s = new Settings();
+        s.setGpsd("gps.example.net", 2948);
+        for (Object[] bad : new Object[][] {{"", 2947}, {"   ", 2947}, {"a b", 2947}, {"h", 0}, {"h", 70000}, {null, 2947}}) {
+            assertThrows(IllegalArgumentException.class, () -> s.setGpsd((String) bad[0], (Integer) bad[1]));
+        }
+        assertThrows(IllegalArgumentException.class, () -> s.setGpsd("h".repeat(254), 2947));
+        assertEquals("gps.example.net", s.gpsdHost());
+        assertEquals(2948, s.gpsdPort());
+    }
+
+    @Test
+    void invalidStoredGpsdValuesAreIgnoredOneByOne() {
+        Settings s = Settings.fromJson("{\"gpsdHost\":\"ok.example\",\"gpsdPort\":99999}");
+        assertEquals("ok.example", s.gpsdHost());
+        assertEquals(2947, s.gpsdPort());
+        Settings t = Settings.fromJson("{\"gpsdHost\":\"a b\",\"gpsdPort\":2950}");
+        assertEquals("127.0.0.1", t.gpsdHost());
+        assertEquals(2950, t.gpsdPort());
+    }
+
+    @Test
+    void applyCopiesTheGpsdChoice() {
+        Settings other = new Settings();
+        other.setGpsd("far.example", 3000);
+        Settings mine = new Settings();
+        mine.apply(other);
+        assertEquals("far.example", mine.gpsdHost());
+        assertEquals(3000, mine.gpsdPort());
+    }
 }
