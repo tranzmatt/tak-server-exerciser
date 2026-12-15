@@ -178,6 +178,20 @@ choice after a normal close and reopen (unit tests only); TAKX 5.9.0 / Java 25.
 Found and fixed during this acceptance: pressing Enter in a field was the only way to apply it, so each now has an
 **Apply** button; and the Feeds box took most of a tall panel's height.
 
+### Acceptance (slice 2, custom keys and saved settings, 2026-12-15)
+
+Dummy key values only. File checks compared names, permissions and lengths, never values.
+
+| Check | Result |
+|---|---|
+| A key typed in a box and **Apply**'d empties the box and the row reads `custom`; **Clear** brings back `environment` | pass |
+| *Use my custom keys instead…* makes every untyped key read `missing` | pass |
+| Remember off: no `~/.tak-feeds/custom-keys` is created | pass |
+| Remember on: the file is `rw-------` in a `rwx------` folder, holds only the typed keys as `NAME=value`, and no value is in `takx.log`, `settings.json` or TAKX's project data | pass |
+| After a hard kill and restart, remembered keys come back (`2 remembered key(s) loaded`) | pass |
+| Unticking Remember deletes the file | pass |
+| gpsd chosen, TAKX killed (not closed) and restarted: gpsd is still selected | pass (this failed before the plugin kept its own `~/.tak-feeds/settings.json`) |
+
 ## Known limits
 
 - Only aircraft and natural events so far. The weather, traffic, fire and ship feeds are still to come.
