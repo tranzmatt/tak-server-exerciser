@@ -494,6 +494,6 @@ public final class FeedController {
 
     private static String describe(Throwable t) {
         String m = t.getMessage();
-        return m == null || m.isBlank() ? t.getClass().getSimpleName() : m;
+        return Secrets.redact(m == null || m.isBlank() ? t.getClass().getSimpleName() : m);
     }
 }

@@ -51,6 +51,15 @@ class JdkHttpSourceTest {
         base = "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    @Test
+    void aRegisteredSecretInThePathNeverAppearsInAnErrorMessage() {
+        Secrets.register("path-secret-123456");
+        JdkHttpSource source = new JdkHttpSource(Duration.ofSeconds(5), "test-agent");
+        IOException e = assertThrows(IOException.class, () -> source.get(base + "/missing/path-secret-123456", Map.of()));
+        assertTrue(e.getMessage().contains("404") && e.getMessage().contains("***"), e.getMessage());
+        assertTrue(!e.getMessage().contains("path-secret-123456"), e.getMessage());
+    }
+
     @AfterEach
     void stop() {
         server.stop(0);

@@ -47,13 +47,15 @@ public final class JdkHttpSource implements HttpSource {
         HttpResponse<byte[]> response;
         try {
             response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException e) {
+            throw new IOException(Secrets.redact("GET " + url + " failed: " + e));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("interrupted while fetching " + url, e);
+            throw new IOException(Secrets.redact("interrupted while fetching " + url));
         }
         if (response.statusCode() / 100 != 2) {
             // Only the URL without its query is named, so a key passed as a parameter never reaches a log.
-            throw new IOException("GET " + url + " returned HTTP " + response.statusCode());
+            throw new IOException(Secrets.redact("GET " + url + " returned HTTP " + response.statusCode()));
         }
         return new String(response.body(), StandardCharsets.UTF_8);
     }
