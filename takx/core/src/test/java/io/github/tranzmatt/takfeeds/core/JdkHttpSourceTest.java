@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,20 @@ class JdkHttpSourceTest {
         });
         server.createContext("/missing", ex -> {
             ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        server.createContext("/busy", ex -> {
+            ex.getResponseHeaders().add("Retry-After", "7");
+            ex.sendResponseHeaders(429, -1);
+            ex.close();
+        });
+        server.createContext("/busy-plain", ex -> {
+            ex.sendResponseHeaders(429, -1);
+            ex.close();
+        });
+        server.createContext("/busy-date", ex -> {
+            ex.getResponseHeaders().add("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT");
+            ex.sendResponseHeaders(429, -1);
             ex.close();
         });
         server.createContext("/slow", ex -> {
@@ -87,6 +102,23 @@ class JdkHttpSourceTest {
         IOException e = assertThrows(IOException.class,
                 () -> new JdkHttpSource(Duration.ofSeconds(5), "ua").get(base + "/missing", null));
         assertTrue(e.getMessage().contains("404"), e.getMessage());
+    }
+
+    @Test
+    void status429IsARateLimitCarryingTheServersRetryAfter() {
+        RateLimitedException e = assertThrows(RateLimitedException.class,
+                () -> new JdkHttpSource(Duration.ofSeconds(5), "ua").get(base + "/busy", null));
+        assertTrue(e.getMessage().contains("429"), e.getMessage());
+        assertEquals(Optional.of(Duration.ofSeconds(7)), e.retryAfter());
+    }
+
+    @Test
+    void status429WithoutAUsableRetryAfterHasNoDelay() {
+        for (String path : new String[] {"/busy-plain", "/busy-date"}) {
+            RateLimitedException e = assertThrows(RateLimitedException.class,
+                    () -> new JdkHttpSource(Duration.ofSeconds(5), "ua").get(base + path, null));
+            assertEquals(Optional.empty(), e.retryAfter(), path);
+        }
     }
 
     @Test

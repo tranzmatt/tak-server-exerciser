@@ -53,10 +53,22 @@ public final class JdkHttpSource implements HttpSource {
             Thread.currentThread().interrupt();
             throw new IOException(Secrets.redact("interrupted while fetching " + url));
         }
+        if (response.statusCode() == 429) {
+            throw new RateLimitedException(Secrets.redact("GET " + url + " returned HTTP 429"),
+                    retryAfterSeconds(response.headers().firstValue("Retry-After").orElse(null)));
+        }
         if (response.statusCode() / 100 != 2) {
             // Only the URL without its query is named, so a key passed as a parameter never reaches a log.
             throw new IOException(Secrets.redact("GET " + url + " returned HTTP " + response.statusCode()));
         }
         return new String(response.body(), StandardCharsets.UTF_8);
+    }
+
+    /** A Retry-After given as a number of seconds; a date, or anything else, counts as not given. */
+    private static Duration retryAfterSeconds(String header) {
+        if (header == null || !header.trim().matches("[0-9]{1,9}")) {
+            return null;
+        }
+        return Duration.ofSeconds(Long.parseLong(header.trim()));
     }
 }

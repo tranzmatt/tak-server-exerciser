@@ -38,6 +38,8 @@ public final class FeedController {
     private static final long NOTIFY_EVERY_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
     private static final long STOP_WAIT_NANOS = TimeUnit.SECONDS.toNanos(5);
     private static final long STREAM_JOIN_MILLIS = 2000;
+    /** The longest wait after an HTTP 429, whatever the server asks for. */
+    private static final Duration MAX_RATE_LIMIT_WAIT = Duration.ofMinutes(10);
     private static final AtomicInteger POLL_THREADS = new AtomicInteger();
 
     private static final class FeedState {
@@ -47,6 +49,9 @@ public final class FeedController {
         final ReentrantLock pollLock = new ReentrantLock();
         volatile boolean again;
         int discards; // guarded by pollLock
+        volatile boolean waiting; // after HTTP 429: skip polls until waitUntil
+        volatile long waitUntil; // System.nanoTime() value
+        volatile int rateLimits; // consecutive 429 answers
         final StreamFeed stream; // null for an ordinary polling feed
         final ReentrantLock streamLock = new ReentrantLock();
         StreamRun run; // the running session of a stream feed; guarded by streamLock
@@ -140,6 +145,8 @@ public final class FeedController {
         }
         fs.enabled = enabled;
         if (enabled) {
+            fs.waiting = false;
+            fs.rateLimits = 0;
             update(feedName, s -> new FeedStatus(FeedStatus.State.IDLE, s.eventsSent(), s.lastError(), s.lastPoll()));
             if (fs.stream != null) {
                 startStream(fs);
@@ -182,6 +189,8 @@ public final class FeedController {
             });
             pool.setRemoveOnCancelPolicy(true);
             for (FeedState fs : feeds.values()) {
+                fs.waiting = false;
+                fs.rateLimits = 0;
                 if (!fs.enabled) {
                     update(fs.feed.name(), s -> new FeedStatus(FeedStatus.State.DISABLED, s.eventsSent(), s.lastError(), s.lastPoll()));
                 }
@@ -473,6 +482,9 @@ public final class FeedController {
 
     private void pollOnce(FeedState fs, long ep) {
         String name = fs.feed.name();
+        if (fs.waiting && System.nanoTime() - fs.waitUntil < 0) {
+            return; // the server asked for a pause (HTTP 429); the status already says so
+        }
         Optional<String> blocked = fs.feed.blocker();
         if (blocked.isPresent()) {
             fs.discards = 0;
@@ -503,6 +515,11 @@ public final class FeedController {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
+        } catch (RateLimitedException e) {
+            if (live(ep)) {
+                rateLimited(fs, e);
+            }
+            return;
         } catch (Exception e) {
             if (live(ep)) {
                 setError(name, describe(e));
@@ -520,9 +537,32 @@ public final class FeedController {
             return;
         }
         fs.discards = 0;
+        fs.waiting = false;
+        fs.rateLimits = 0;
         enqueue(name, events);
         Instant now = clock.instant();
         update(name, s -> new FeedStatus(FeedStatus.State.IDLE, s.eventsSent(), null, now));
+    }
+
+    /**
+     * HTTP 429: wait as long as the server asked (at most ten minutes), or, if it did not say, twice the feed's
+     * interval, doubling with every further 429 up to five minutes. Polls during the wait do nothing.
+     */
+    private void rateLimited(FeedState fs, RateLimitedException e) {
+        int n = Math.min(fs.rateLimits + 1, 20);
+        fs.rateLimits = n;
+        Duration wait = e.retryAfter().orElseGet(() -> {
+            Duration w = fs.interval.multipliedBy(1L << Math.min(n, 20));
+            return w.compareTo(Duration.ofMinutes(5)) > 0 ? Duration.ofMinutes(5) : w;
+        });
+        if (wait.compareTo(MAX_RATE_LIMIT_WAIT) > 0) {
+            wait = MAX_RATE_LIMIT_WAIT;
+        }
+        fs.waitUntil = System.nanoTime() + wait.toNanos();
+        fs.waiting = true;
+        long seconds = Math.max(1, (wait.toMillis() + 999) / 1000);
+        String text = "too many requests, next try in " + seconds + " s (" + describe(e) + ")";
+        update(fs.feed.name(), s -> new FeedStatus(FeedStatus.State.RATE_LIMITED, s.eventsSent(), text, s.lastPoll()));
     }
 
     private void recheckSoon(FeedState fs, long ep) {
