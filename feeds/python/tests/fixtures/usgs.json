@@ -1,0 +1,5 @@
+{"features": [
+ {"id": "us1", "geometry": {"type": "Point", "coordinates": [-77.1, 38.9, 10.0]}, "properties": {"mag": 2.7, "place": "near DC", "time": 1797288811189, "url": "https://example.test/us1"}},
+ {"id": "ak1", "geometry": {"type": "Point", "coordinates": [-155.8, 58.4, 157]}, "properties": {"mag": 4.1, "place": "Alaska", "time": 1797288811189}},
+ {"id": "bad", "geometry": null, "properties": {}}
+]}

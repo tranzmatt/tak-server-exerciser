@@ -4,6 +4,11 @@ Exercise a TAK Server and the clients connected to it (ATAK, WinTAK, iTAK, TAKXâ
 by filling the map with live and simulated activity around a location, sent as
 Cursor on Target (CoT) events.
 
+> **Also in this repo:** [`feeds/`](feeds/README.md) is `tak-feeds`, a separate stdlib-only tool that
+> sends live public data (aircraft, ships, weather alert zones, traffic, earthquakes, fire hotspots,
+> natural events) and ships as a Docker image that can follow a gpsd GPS. It does not use PyTAK and
+> its command is `tak-feeds`, so it installs alongside `tak-exerciser`.
+
 The main command is `tak-exerciser`. It runs as a single service next to the
 TAK Server, so every connected client sees the same data with nothing to
 install on the clients. It combines:

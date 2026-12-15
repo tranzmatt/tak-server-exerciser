@@ -1,0 +1,40 @@
+name: feeds
+
+on:
+  push:
+    branches: [main]
+    paths: ["feeds/**", ".github/workflows/feeds.yml"]
+  pull_request:
+    paths: ["feeds/**", ".github/workflows/feeds.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        working-directory: feeds/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: PYTHONPATH=src python -m unittest discover -s tests -v
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No keys, certificates or credentials committed
+        run: python3 feeds/scripts/check_no_secrets.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t tak-feeds feeds
+      - name: Smoke test
+        run: docker run --rm tak-feeds feeds

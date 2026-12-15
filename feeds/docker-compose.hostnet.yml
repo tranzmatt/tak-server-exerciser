@@ -1,0 +1,7 @@
+# Override for a gpsd that listens on the Docker host's localhost only (the default).
+#   docker compose -f docker-compose.yml -f docker-compose.hostnet.yml up -d
+# The container then shares the host's network, so set  [gpsd] host = "127.0.0.1".
+services:
+  tak-feeds:
+    network_mode: host
+    extra_hosts: !reset []

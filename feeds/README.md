@@ -1,0 +1,160 @@
+# tak-feeds
+
+Fill a TAK map with **live public data** so you can exercise a TAK Server and every client
+connected to it (ATAK, WinTAK, iTAK, TAKX): aircraft, ships, weather alerts, traffic incidents,
+earthquakes, fire hotspots and natural events, all sent as Cursor on Target (CoT) over TLS.
+
+It is a single self-contained Python program (standard library only), with a Docker image, that
+**checks what it can do before it starts**: it finds your API keys, skips feeds that lack one,
+and can follow a GPS through gpsd so the data always surrounds you.
+
+## What appears on the map
+
+| Feed | Source | Key | On the map |
+|---|---|---|---|
+| `adsb` | [adsb.lol](https://adsb.lol) | none | aircraft with callsign, altitude, course, speed |
+| `ais` | [aisstream.io](https://aisstream.io) (live stream) | `AISSTREAM_API_KEY` | ships with name, type, speed, destination |
+| `nws` | [National Weather Service](https://www.weather.gov/documentation/services-web-api) alerts (US) | none | zone polygons coloured by severity, plus a marker per alert |
+| `nws_obs` | NWS observations (US) | none | temperature, wind, pressure at nearby airports and stations |
+| `traffic` | [TomTom](https://developer.tomtom.com) incidents | `TOMTOM_API_KEY` | crashes, closures, jams, roadworks; colour and a text tag (`[JAM]`, `[CLOSED]`...) by category |
+| `usgs` | [USGS](https://earthquake.usgs.gov/earthquakes/feed/) | none | recent earthquakes |
+| `firms` | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/api/) | `FIRMS_MAP_KEY` | satellite fire hotspots, strongest first |
+| `eonet` | [NASA EONET](https://eonet.gsfc.nasa.gov) | none | wildfires, storms, volcanoes, floods |
+
+All keys are free. Coverage is anywhere in the world except `nws`/`nws_obs` (US only). Details
+of the CoT each feed produces (types, UIDs, timing) are in [docs/feeds.md](docs/feeds.md).
+
+## Quick start (Python)
+
+Requires Python 3.11+ and, for `.p12` client certificates, the `openssl` command.
+
+```bash
+cd python
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e .
+
+cp config.example.toml config.toml          # edit: server, certificate, area or gpsd
+tak-feeds doctor -c config.toml --probe     # check everything, send nothing
+tak-feeds run -c config.toml --dry-run --once   # print the CoT instead of sending it
+tak-feeds run -c config.toml                # send to the server (Ctrl-C to stop)
+```
+
+## Quick start (Docker)
+
+```bash
+mkdir -p config/certs
+cp docker/config.example.toml config/config.toml       # edit it
+cp client.p12 root-ca.pem config/certs/                # your client certificate and CA
+
+export PUID=$(id -u) PGID=$(id -g)      # lets the container read your 0600 certificate
+export TAK_P12_PASSWORD='...'           # certificate password
+export KEYS_FILE=~/.bashrc.keys         # optional: file with TOMTOM_API_KEY=... etc.
+
+docker compose run --rm tak-feeds doctor -c /config/config.toml --probe
+docker compose up -d                    # start
+docker compose logs -f                  # watch
+docker compose down                     # stop
+```
+
+The image is small (about 140 MB), runs as an unprivileged user with a read-only filesystem and
+no capabilities, and shuts down cleanly on `docker stop`.
+
+### Following a GPS (gpsd) from the container
+
+Set `[gpsd]` in the config to wherever gpsd runs:
+
+| gpsd runs on | `[gpsd] host` | Also needed |
+|---|---|---|
+| another machine (for example the TAK Server) | its address | nothing; gpsd must listen on the network (`gpsd -G`) |
+| the Docker host, listening on the network (`-G`) | `host.docker.internal` | nothing (compose maps it) |
+| the Docker host, **localhost only** (the default) | `127.0.0.1` | `docker compose -f docker-compose.yml -f docker-compose.hostnet.yml up -d` |
+
+gpsd has no authentication, so keep it on a trusted network. A USB GPS plugged into the Docker
+host should be served by gpsd on the host; this image does not run gpsd itself.
+
+## Smart startup: keys and `doctor`
+
+Before sending anything, the program works out what can run:
+
+- **Keys** come from the environment first, then from an optional keys file
+  (`[keys] file = "~/.bashrc.keys"` or `--keys-file`). The file is parsed, never executed: only
+  `NAME=value` / `export NAME=value` lines for the names it needs are read, and lines using shell
+  expansion are ignored. Keep it `chmod 600`.
+- A feed with no key is **skipped with a reason** and the others keep running (`--strict` makes
+  it an error instead). Keys never appear in logs or error messages.
+- `tak-feeds doctor` reports keys found, the server's TLS handshake and whether it accepted your
+  client certificate, the gpsd fix, the active areas, and which feeds are ready. `--probe` polls
+  each ready feed once.
+
+| Variable | Used by | Get it |
+|---|---|---|
+| `TOMTOM_API_KEY` | `traffic` | developer.tomtom.com |
+| `FIRMS_MAP_KEY` | `firms` | firms.modaps.eosdis.nasa.gov/api/map_key |
+| `AISSTREAM_API_KEY` | `ais` | aisstream.io |
+| `TAK_P12_PASSWORD` | client certificate | the password you set (can also be in the keys file) |
+
+## Configuration
+
+[`python/config.example.toml`](python/config.example.toml) documents every option. In short:
+
+- `[server]`: host, port, `tls`/`tcp`, client certificate (`.p12` or PEM), CA, verification level.
+- `[[area]]`: fixed circles (lat, lon, radius km). `[gpsd]`: an extra area that follows a GPS.
+- `[feeds.<name>]`: per-feed `enabled`, `interval`, `max_entities` and feed-specific options
+  (for example `skip_categories` and `label_style` for traffic, `min_confidence` for FIRMS).
+  Leave out `[feeds]` entirely to run every feed that has what it needs.
+- `[run] send_rate` caps events per second.
+
+### Connecting to your TAK Server
+
+The server needs a streaming input that accepts your client certificate (the usual 8089 TLS
+input). **[docs/certificates.md](docs/certificates.md) walks through creating a dedicated,
+non-admin `exerciser` certificate** (`makeCert.sh client exerciser`, then register it with
+`UserManager`), which also works for a fresh test server. Do not reuse the admin certificate. Plain TCP on 8087 works for lab servers (`protocol = "tcp"`).
+`tls_verify = "ca"` checks the server's certificate chain but not its hostname, which suits typical
+self-signed TAK deployments; use `"full"` if your certificate names match.
+
+## Be a good API citizen
+
+These are free public services. The defaults poll gently (aircraft 15 s, weather and quakes
+5 min, traffic 5 min, fires 30 min). The free TomTom tier allows about 2,500 requests a day; the
+default (40 km, every 5 min) uses about 290. Please do not run many instances from one address.
+
+## Development
+
+```bash
+cd python
+PYTHONPATH=src python3 -m unittest discover -s tests     # or: pip install -e .[dev] && pytest
+```
+
+The tests cover the feeds against saved samples, real TLS handshakes with client certificates, a
+fake WebSocket server for AIS, key-file parsing, and the preflight planner. To add a feed, subclass
+`Feed` (or `StreamFeed` for a live connection) in `python/src/tak_feeds/feeds/`, register it in
+`feeds/__init__.py`, add a fixture and a test, and document it in `docs/feeds.md`.
+
+## Layout
+
+```
+README.md  Dockerfile  docker-compose.yml  docker-compose.hostnet.yml
+docker/    config.example.toml for the container
+docs/      feeds.md: the CoT contract every implementation follows
+python/    the program: pyproject.toml, src/tak_feeds/, tests/, config.example.toml
+```
+
+An Android (ATAK) plugin and a TAKX plugin that follow the same contract are planned.
+
+## Security: keeping keys and certificates out of git
+
+Never commit certificates, API keys or your `config.toml`. Three layers help:
+
+1. `.gitignore` excludes `*.p12`, `*.pem`, `*.key`, `config.toml`, the Docker `config/` folder and more.
+2. A guard script refuses a commit that contains a certificate, a private key, a credentials file, or
+   the *actual value* of any key found in your environment or `~/.bashrc.keys`. Install it once per
+   clone: `python3 feeds/scripts/check_no_secrets.py --install-hook`
+3. CI runs the same check on every pull request.
+
+The program itself only reads keys from the environment or a keys file, redacts them from all
+output, and never executes the keys file.
+
+## License
+
+[MIT](LICENSE): free to use, copy and share, with no warranty.
