@@ -37,6 +37,17 @@ stats_interval = 30
 # port = 2947
 # radius_km = 150
 
+# A fixed position, used whenever there is no GPS fix (gpsd off, unreachable, or you are indoors).
+# With [gpsd] enabled the live GPS wins while it has a fix and this takes over when it drops out.
+# Find your coordinates by right-clicking a map, or from a TAK client's self marker.
+# Overrides: --lat/--lon/--radius-km on the command line, or TAK_LAT / TAK_LON / TAK_RADIUS_KM
+# environment variables (handy in Docker).
+[location]
+lat = 38.8977
+lon = -77.0365
+radius_km = 100
+# name = "Office"             # label used in logs
+
 # One or more areas to populate (radius in km; ADS-B caps at ~463 km).
 [[area]]
 name = "Washington DC"
