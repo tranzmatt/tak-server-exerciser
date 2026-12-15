@@ -37,6 +37,7 @@ public final class FeedController {
     private static final long RECHECK_NANOS = TimeUnit.SECONDS.toNanos(2);
     private static final long NOTIFY_EVERY_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
     private static final long STOP_WAIT_NANOS = TimeUnit.SECONDS.toNanos(5);
+    private static final long STREAM_JOIN_MILLIS = 2000;
     private static final AtomicInteger POLL_THREADS = new AtomicInteger();
 
     private static final class FeedState {
@@ -46,11 +47,21 @@ public final class FeedController {
         final ReentrantLock pollLock = new ReentrantLock();
         volatile boolean again;
         int discards; // guarded by pollLock
+        final StreamFeed stream; // null for an ordinary polling feed
+        final ReentrantLock streamLock = new ReentrantLock();
+        StreamRun run; // the running session of a stream feed; guarded by streamLock
 
         FeedState(Feed feed, Duration interval) {
             this.feed = feed;
             this.interval = interval;
+            this.stream = feed instanceof StreamFeed sf ? sf : null;
         }
+    }
+
+    /** One run of a stream feed's thread; ended by setting {@code stopped} and interrupting the thread. */
+    private static final class StreamRun {
+        volatile boolean stopped;
+        Thread thread;
     }
 
     private static final class SinkEntry {
@@ -130,8 +141,15 @@ public final class FeedController {
         fs.enabled = enabled;
         if (enabled) {
             update(feedName, s -> new FeedStatus(FeedStatus.State.IDLE, s.eventsSent(), s.lastError(), s.lastPoll()));
-            triggerPoll(fs);
+            if (fs.stream != null) {
+                startStream(fs);
+            } else {
+                triggerPoll(fs);
+            }
         } else {
+            if (fs.stream != null) {
+                stopStream(fs);
+            }
             update(feedName, s -> new FeedStatus(FeedStatus.State.DISABLED, s.eventsSent(), s.lastError(), s.lastPoll()));
         }
     }
@@ -167,6 +185,12 @@ public final class FeedController {
                 if (!fs.enabled) {
                     update(fs.feed.name(), s -> new FeedStatus(FeedStatus.State.DISABLED, s.eventsSent(), s.lastError(), s.lastPoll()));
                 }
+                if (fs.stream != null) {
+                    if (fs.enabled) {
+                        startStream(fs);
+                    }
+                    continue;
+                }
                 pool.scheduleWithFixedDelay(() -> pollSafely(fs, ep), 0, fs.interval.toNanos(), TimeUnit.NANOSECONDS);
             }
             Thread t = new Thread(() -> senderLoop(ep), "tak-feeds-send");
@@ -199,6 +223,11 @@ public final class FeedController {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        for (FeedState fs : feeds.values()) {
+            if (fs.stream != null) {
+                stopStream(fs);
+            }
+        }
         synchronized (queueLock) {
             queue.clear();
         }
@@ -216,28 +245,171 @@ public final class FeedController {
         }
         generation.incrementAndGet();
         for (FeedState fs : feeds.values()) {
-            if (fs.enabled) {
+            if (fs.enabled && fs.stream == null) { // a stream follows the user's position by itself
                 triggerPoll(fs);
             }
         }
     }
 
     /**
-     * Polls just this feed now, for example because its key changed. Does nothing when the controller is stopped,
-     * the name is unknown or the feed is switched off. A poll already under way runs once more when it returns.
+     * Polls just this feed now, for example because its key changed (a stream feed reconnects instead). Does nothing
+     * when the controller is stopped, the name is unknown or the feed is switched off. A poll already under way runs
+     * once more when it returns.
      */
     public void pollFeed(String feedName) {
         FeedState fs = feeds.get(feedName);
         if (!running || fs == null || !fs.enabled) {
             return;
         }
-        triggerPoll(fs);
+        if (fs.stream != null) {
+            startStream(fs);
+        } else {
+            triggerPoll(fs);
+        }
     }
 
     public Map<String, FeedStatus> status() {
         synchronized (statusLock) {
             return Collections.unmodifiableMap(new LinkedHashMap<>(statuses));
         }
+    }
+
+    // ---- streaming -------------------------------------------------------------------------------------------
+
+    /** Starts (or restarts) the session thread of a stream feed; the old one is ended first, so never two at once. */
+    private void startStream(FeedState fs) {
+        long ep;
+        synchronized (lifecycle) {
+            if (!running) {
+                return;
+            }
+            ep = epoch;
+        }
+        fs.streamLock.lock();
+        try {
+            endStream(fs);
+            if (!running || !fs.enabled) {
+                return;
+            }
+            StreamRun run = new StreamRun();
+            Thread t = new Thread(() -> streamLoop(fs, run, ep), "tak-feeds-stream-" + fs.feed.name());
+            t.setDaemon(true);
+            run.thread = t;
+            fs.run = run;
+            t.start();
+        } finally {
+            fs.streamLock.unlock();
+        }
+    }
+
+    private void stopStream(FeedState fs) {
+        fs.streamLock.lock();
+        try {
+            endStream(fs);
+        } finally {
+            fs.streamLock.unlock();
+        }
+    }
+
+    /** Ends the running session, if any, and waits briefly for its thread. Callers hold {@code streamLock}. */
+    private static void endStream(FeedState fs) {
+        StreamRun old = fs.run;
+        fs.run = null;
+        if (old == null) {
+            return;
+        }
+        old.stopped = true;
+        old.thread.interrupt();
+        if (Thread.currentThread() == old.thread) {
+            return;
+        }
+        try {
+            old.thread.join(STREAM_JOIN_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private boolean alive(FeedState fs, StreamRun run, long ep) {
+        return !run.stopped && live(ep) && fs.enabled;
+    }
+
+    private void streamLoop(FeedState fs, StreamRun run, long ep) {
+        String name = fs.feed.name();
+        Duration backoff = opts.streamBackoffStart();
+        try {
+            while (alive(fs, run, ep)) {
+                Optional<String> blocked = fs.feed.blocker();
+                if (blocked.isPresent()) {
+                    String why = blocked.get();
+                    update(name, s -> new FeedStatus(FeedStatus.State.NEEDS_KEY, s.eventsSent(), why, s.lastPoll()));
+                    TimeUnit.NANOSECONDS.sleep(RECHECK_NANOS);
+                    continue;
+                }
+                List<Area> here = currentAreas(name);
+                if (here == null) {
+                    TimeUnit.NANOSECONDS.sleep(backoff.toNanos());
+                    continue;
+                }
+                if (here.isEmpty()) {
+                    update(name, s -> new FeedStatus(FeedStatus.State.WAITING_FOR_POSITION, s.eventsSent(), s.lastError(), s.lastPoll()));
+                    TimeUnit.NANOSECONDS.sleep(RECHECK_NANOS);
+                    continue;
+                }
+                boolean[] up = {false};
+                try {
+                    fs.stream.session(streamContext(fs, run, ep, name, up));
+                    if (!alive(fs, run, ep)) {
+                        break;
+                    }
+                    update(name, s -> new FeedStatus(FeedStatus.State.IDLE, s.eventsSent(), null, s.lastPoll()));
+                } catch (Throwable t) {
+                    if (!alive(fs, run, ep)) {
+                        break;
+                    }
+                    setError(name, describe(t));
+                }
+                if (up[0]) {
+                    backoff = opts.streamBackoffStart();
+                }
+                TimeUnit.NANOSECONDS.sleep(backoff.toNanos());
+                Duration doubled = backoff.multipliedBy(2);
+                backoff = doubled.compareTo(opts.streamBackoffMax()) > 0 ? opts.streamBackoffMax() : doubled;
+            }
+        } catch (InterruptedException e) {
+            // ended on purpose
+        }
+    }
+
+    private StreamContext streamContext(FeedState fs, StreamRun run, long ep, String name, boolean[] up) {
+        return new StreamContext() {
+            @Override
+            public List<Area> areas() {
+                List<Area> a = areas.get();
+                return a == null ? List.of() : a;
+            }
+
+            @Override
+            public boolean stopped() {
+                return !alive(fs, run, ep);
+            }
+
+            @Override
+            public void emit(List<CotEvent> events) {
+                if (alive(fs, run, ep)) {
+                    enqueue(name, events);
+                }
+            }
+
+            @Override
+            public void connected() {
+                up[0] = true;
+                if (alive(fs, run, ep)) {
+                    Instant now = clock.instant();
+                    update(name, s -> new FeedStatus(FeedStatus.State.STREAMING, s.eventsSent(), null, now));
+                }
+            }
+        };
     }
 
     // ---- polling ---------------------------------------------------------------------------------------------
