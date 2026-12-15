@@ -32,6 +32,8 @@ public final class FeedController {
     private static final System.Logger LOG = System.getLogger("tak-feeds");
     /** After this many polls in a row whose area changed mid-fetch, accept the result instead of polling forever. */
     private static final int MAX_CONSECUTIVE_DISCARDS = 3;
+    /** How soon a feed that is waiting for a position looks again, however long its normal interval. */
+    private static final long RECHECK_NANOS = TimeUnit.SECONDS.toNanos(2);
     private static final long NOTIFY_EVERY_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
     private static final long STOP_WAIT_NANOS = TimeUnit.SECONDS.toNanos(5);
     private static final AtomicInteger POLL_THREADS = new AtomicInteger();
@@ -294,6 +296,9 @@ public final class FeedController {
         if (polled.isEmpty()) {
             fs.discards = 0;
             update(name, s -> new FeedStatus(FeedStatus.State.WAITING_FOR_POSITION, s.eventsSent(), s.lastError(), s.lastPoll()));
+            if (fs.interval.toNanos() > RECHECK_NANOS) {
+                recheckSoon(fs, ep);
+            }
             return;
         }
         update(name, s -> new FeedStatus(FeedStatus.State.POLLING, s.eventsSent(), s.lastError(), s.lastPoll()));
@@ -323,6 +328,21 @@ public final class FeedController {
         enqueue(name, events);
         Instant now = clock.instant();
         update(name, s -> new FeedStatus(FeedStatus.State.IDLE, s.eventsSent(), null, now));
+    }
+
+    private void recheckSoon(FeedState fs, long ep) {
+        ScheduledThreadPoolExecutor p;
+        synchronized (lifecycle) {
+            p = pool;
+        }
+        if (p == null || !live(ep)) {
+            return;
+        }
+        try {
+            p.schedule(() -> pollSafely(fs, ep), RECHECK_NANOS, TimeUnit.NANOSECONDS);
+        } catch (RejectedExecutionException e) {
+            // stopped meanwhile
+        }
     }
 
     /** The current areas, or null (after recording an error) if the area source failed. */

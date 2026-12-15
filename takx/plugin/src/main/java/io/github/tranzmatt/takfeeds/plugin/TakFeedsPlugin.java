@@ -1,8 +1,6 @@
 package io.github.tranzmatt.takfeeds.plugin;
 
-import com.atakmap.commoncommo.CoTSendMethod;
 import gov.tak.api.comms.commo.ICommonCommoManager;
-import gov.tak.api.comms.takserver.ITakServerConnection;
 import gov.tak.api.comms.takserver.ITakServerConnectionManager;
 import gov.tak.api.cot.ICotEventReceiver;
 import gov.tak.api.location.ILocationProviderManager;
@@ -17,7 +15,24 @@ import gov.takx.api.ui.ComponentPosition;
 import gov.takx.api.ui.IUISpaceManager;
 import gov.takx.platform.ui.ComponentDescriptorBuilder;
 import jakarta.inject.Inject;
+import io.github.tranzmatt.takfeeds.core.ControllerOptions;
+import io.github.tranzmatt.takfeeds.core.Feed;
+import io.github.tranzmatt.takfeeds.core.FeedController;
+import io.github.tranzmatt.takfeeds.core.FeedOptions;
+import io.github.tranzmatt.takfeeds.core.Feeds;
+import io.github.tranzmatt.takfeeds.core.HttpSource;
+import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
+import io.github.tranzmatt.takfeeds.core.PositionResolver;
+import io.github.tranzmatt.takfeeds.core.Settings;
 import java.net.URL;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,6 +61,11 @@ public class TakFeedsPlugin extends AAppPlugin {
     private final IGlobeManager globes;
     private final ITakServerConnectionManager servers;
     private FeedsPanel panel;
+    private FeedController controller;
+    private PositionResolver position;
+    private LocalMapSink localSink;
+    private ServerSink serverSink;
+    private ScheduledExecutorService scheduler;
 
     @Inject
     public TakFeedsPlugin(ICommonCommoManager commo, IUISpaceManager ui, ICotEventReceiver receiver,
@@ -66,16 +86,62 @@ public class TakFeedsPlugin extends AAppPlugin {
                 .setIcon(ICON_URL)
                 .setComponentPosition(ComponentPosition.RIGHT)
                 .build(), panel);
+
+        Settings settings = new Settings();
+        position = new PositionResolver(settings, new ClientLocationSource(location), msg -> LOG.info("tak-feeds: {}", msg));
+        localSink = new LocalMapSink(receiver);
+        serverSink = new ServerSink(commo, servers);
+        HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
+        List<Feed> feeds = new ArrayList<>();
+        for (String name : Feeds.names()) {
+            if (settings.enabledFeeds().contains(name)) {
+                feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name)));
+            }
+        }
+        controller = new FeedController(feeds, position, Map.of(),
+                new ControllerOptions(settings.sendRate(), ControllerOptions.defaults().maxQueue()), Clock.systemUTC());
+        controller.addSink(localSink);
+        controller.addSink(serverSink);
+        controller.setSinkEnabled("local", settings.localOutput());
+        controller.setSinkEnabled("server", settings.serverOutput());
+
+        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "tak-feeds-plugin");
+            t.setDaemon(true);
+            return t;
+        });
+        FeedController toStart = controller;
+        // give TAKX a moment to finish starting (location provider, server connection) before polling
+        scheduler.schedule(() -> {
+            try {
+                toStart.start();
+            } catch (RuntimeException e) {
+                LOG.error("tak-feeds: could not start feeds", e);
+            }
+        }, 2, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::logStatus, 60, 60, TimeUnit.SECONDS);
         LOG.info("tak-feeds started");
-        // Task 1 spike: prove each service injects and what it reports (removed once the real wiring exists)
-        long connected = servers.getTakServerConnections().stream().filter(ITakServerConnection::isConnected).count();
-        LOG.info("tak-feeds spike: receiver={} globes={} location={} servers={} connected={} sendMethod={} commo={}",
-                receiver != null, globes.getGlobeCount(), location.getCurrentLocation(),
-                servers.getTakServerConnections().size(), connected, CoTSendMethod.TAK_SERVER, commo != null);
+    }
+
+    private void logStatus() {
+        try {
+            LOG.info("tak-feeds: local={} (refused {}) server={} position={} feeds={}", localSink.sent(), localSink.failed(),
+                    serverSink.sent(), position.describe(), controller.status());
+        } catch (RuntimeException e) {
+            LOG.warn("tak-feeds: status line failed", e);
+        }
     }
 
     @Override
     public void stop() {
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+            scheduler = null;
+        }
+        if (controller != null) {
+            controller.stop();
+            controller = null;
+        }
         if (panel != null) {
             ui.removeComponent(panel);
             panel = null;

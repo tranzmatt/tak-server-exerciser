@@ -6,6 +6,9 @@ import java.util.Map;
 
 /** Registry of the feeds this build implements, plus small helpers the feeds share. */
 public final class Feeds {
+    /** Identifies this tool to the public data services it polls. */
+    public static final String USER_AGENT = "tak-feeds-takx/0.1 (+https://github.com/tranzmatt/tak-server-exerciser)";
+
     private static final List<String> NAMES = List.of("adsb", "eonet");
 
     private Feeds() {}

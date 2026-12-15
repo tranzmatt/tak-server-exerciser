@@ -95,6 +95,19 @@ class FeedControllerTest {
     }
 
     @Test
+    void aFeedWaitingForAPositionRechecksSoonEvenWithALongInterval() {
+        FakeFeed f = new FakeFeed("f", SLOW, (a, n) -> List.of(ev("u")));
+        AtomicReference<List<Area>> areas = new AtomicReference<>(List.of());
+        RecordingSink sink = new RecordingSink("local");
+        FeedController c = controller(List.of(f), areas::get, Map.of("f", Duration.ofMinutes(15)), FAST_SEND);
+        c.addSink(sink);
+        c.start();
+        await(() -> c.status().get("f").state() == State.WAITING_FOR_POSITION, 3000, "waiting");
+        areas.set(List.of(A1)); // a position appears; nobody calls pollNow
+        await(() -> sink.hasUid("u"), 8000, "the feed notices the position without waiting 15 minutes");
+    }
+
+    @Test
     void sendsToEveryEnabledAvailableSink() {
         FakeFeed f = new FakeFeed("f", SLOW, (a, n) -> List.of(ev("u1"), ev("u2")));
         RecordingSink a = new RecordingSink("local");

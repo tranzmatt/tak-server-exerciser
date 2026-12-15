@@ -12,8 +12,6 @@ import java.util.Map;
  * CoT events to stdout. {@code ./build.sh run-dev -- --lat 27.9506 --lon -82.4572 --radius-km 60 --feeds adsb,eonet --seconds 20}
  */
 public final class DevRun {
-    static final String USER_AGENT = "tak-feeds-takx/0.1 (+https://github.com/tranzmatt/tak-server-exerciser)";
-
     record Args(double lat, double lon, double radiusKm, List<String> feeds, int seconds) {}
 
     private DevRun() {}
@@ -65,7 +63,7 @@ public final class DevRun {
             System.exit(2);
             return;
         }
-        HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), USER_AGENT);
+        HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
         List<Feed> feeds = new ArrayList<>();
         for (String name : a.feeds()) {
             feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name)));
