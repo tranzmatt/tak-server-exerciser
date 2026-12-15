@@ -5,6 +5,8 @@ import io.github.tranzmatt.takfeeds.core.FeedStatus;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.Fix;
 import io.github.tranzmatt.takfeeds.core.Fmt;
+import io.github.tranzmatt.takfeeds.core.KeyNames;
+import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -70,6 +72,7 @@ final class FeedsPanel extends JPanel {
     private final Settings settings;
     private final FeedController controller;
     private final PositionResolver position;
+    private final KeyResolver keys;
     private final Hooks hooks;
     private String pickPrompt;
     private final ExecutorService actions = Executors.newSingleThreadExecutor(r -> {
@@ -92,6 +95,8 @@ final class FeedsPanel extends JPanel {
     final JTextField gpsdHostField = new JTextField(10);
     final JTextField gpsdPortField = new JTextField(4);
     final JLabel gpsdStatusLine = new JLabel(" ");
+    final JTextField keysFileField = new JTextField(14);
+    private final Map<String, JLabel> keyLabels = new LinkedHashMap<>();
     final JTextField latField = new JTextField(9);
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
@@ -100,10 +105,11 @@ final class FeedsPanel extends JPanel {
             Settings.MAX_RADIUS_KM, 10.0));
     final JLabel positionLine = new JLabel(" ");
 
-    FeedsPanel(Settings settings, FeedController controller, PositionResolver position, Hooks hooks) {
+    FeedsPanel(Settings settings, FeedController controller, PositionResolver position, KeyResolver keys, Hooks hooks) {
         this.settings = settings;
         this.controller = controller;
         this.position = position;
+        this.keys = keys;
         this.hooks = hooks;
         this.normalFieldColor = latField.getBackground();
 
@@ -174,6 +180,26 @@ final class FeedsPanel extends JPanel {
             row.box.addActionListener(e -> feedToggled(name, row.box.isSelected()));
         }
         add(feedsPanel);
+
+        JPanel keysPanel = titled("API keys");
+        keysPanel.add(new JLabel("Read from the environment, then this file:"));
+        JPanel fileRow = flow();
+        fileRow.add(keysFileField);
+        keysPanel.add(fileRow);
+        for (String name : KeyNames.ALL) {
+            JLabel label = new JLabel(" ");
+            keyLabels.put(name, label);
+            label.setAlignmentX(LEFT_ALIGNMENT);
+            keysPanel.add(label);
+        }
+        add(keysPanel);
+        keysFileField.addActionListener(e -> applyKeysFile());
+        keysFileField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                applyKeysFile();
+            }
+        });
 
         pickButton.setEnabled(hooks.pick() != null);
         pickButton.addActionListener(e -> {
@@ -286,6 +312,8 @@ final class FeedsPanel extends JPanel {
             }).setSelected(true);
             gpsdHostField.setText(settings.gpsdHost());
             gpsdPortField.setText(String.valueOf(settings.gpsdPort()));
+            keysFileField.setText(settings.keysFile());
+            keysFileField.setBackground(normalFieldColor);
             latField.setText(settings.pinLat() == null ? "" : Fmt.fixed(settings.pinLat(), 6));
             lonField.setText(settings.pinLon() == null ? "" : Fmt.fixed(settings.pinLon(), 6));
             radius.setValue(settings.radiusKm());
@@ -336,9 +364,51 @@ final class FeedsPanel extends JPanel {
         gpsdStatusLine.setToolTipText(text);
     }
 
+    private static String displayName(String key) {
+        return switch (key) {
+            case "TOMTOM_API_KEY" -> "TomTom";
+            case "FIRMS_MAP_KEY" -> "FIRMS";
+            case "AISSTREAM_API_KEY" -> "AISstream";
+            default -> key;
+        };
+    }
+
+    /** What the row for {@code key} says, for example {@code TomTom: environment}. Never the key itself. */
+    String keyStatusText(String key) {
+        return keyLabels.get(key).getText();
+    }
+
+    private void refreshKeys() {
+        for (Map.Entry<String, JLabel> e : keyLabels.entrySet()) {
+            String where = switch (keys.source(e.getKey())) {
+                case ENVIRONMENT -> "environment";
+                case FILE -> "keys file";
+                case MISSING -> "missing";
+            };
+            e.getValue().setText(displayName(e.getKey()) + ": " + where);
+        }
+    }
+
+    /** Applies the typed keys-file path: blank goes back to the default, a path with a control character is refused. */
+    private void applyKeysFile() {
+        if (loading) {
+            return;
+        }
+        try {
+            settings.setKeysFile(keysFileField.getText());
+            keysFileField.setText(settings.keysFile());
+            keysFileField.setBackground(normalFieldColor);
+        } catch (IllegalArgumentException e) {
+            keysFileField.setBackground(INVALID_COLOR);
+            return;
+        }
+        refreshKeys();
+    }
+
     private void refreshLive() {
         refreshPosition();
         refreshGpsdStatus();
+        refreshKeys();
         startStop.setText(controller.running() ? "Stop" : "Start");
     }
 

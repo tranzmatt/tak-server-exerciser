@@ -14,6 +14,7 @@ import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
 import io.github.tranzmatt.takfeeds.core.FeedStatus;
 import io.github.tranzmatt.takfeeds.core.Fix;
+import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -74,6 +75,10 @@ class FeedsPanelTest {
     private final List<String> picks = new CopyOnWriteArrayList<>();
     private final List<String> gpsdChanges = new CopyOnWriteArrayList<>();
     private volatile String gpsdText = "";
+    private static final String ENV_VALUE = "env-key-123456";
+    private static final String FILE_VALUE = "file-key-123456";
+    private final Map<String, String> env = new java.util.HashMap<>();
+    private KeyResolver keys;
 
     @BeforeEach
     void build() throws Exception {
@@ -84,7 +89,8 @@ class FeedsPanelTest {
         controller = new FeedController(List.of(adsb, eonet), position, Map.of(), ControllerOptions.defaults(), Clock.systemUTC());
         controller.addSink(sink("local"));
         controller.addSink(sink("server"));
-        SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position,
+        keys = new KeyResolver(settings, env::get);
+        SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position, keys,
                 new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"),
                         () -> gpsdText, () -> gpsdChanges.add("gpsd"))));
         // loading the settings at start-up tells the plugin once, so a restored gpsd choice gets followed
@@ -215,6 +221,98 @@ class FeedsPanelTest {
         assertEquals(longText, panel.gpsdStatusLine.getToolTipText());
     }
 
+    @Test
+    void eachKeyShowsWhereItWasFound() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("keys", ".txt");
+        try {
+            java.nio.file.Files.writeString(file, "FIRMS_MAP_KEY=" + FILE_VALUE + "\n");
+            env.put("TOMTOM_API_KEY", ENV_VALUE);
+            settings.setKeysFile(file.toString());
+            await(() -> panel.keyStatusText("TOMTOM_API_KEY").endsWith("environment")
+                    && panel.keyStatusText("FIRMS_MAP_KEY").endsWith("keys file")
+                    && panel.keyStatusText("AISSTREAM_API_KEY").endsWith("missing"), "the three sources");
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void typingAKeysFileAppliesItAndTheRowsFollow() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("keys", ".txt");
+        try {
+            java.nio.file.Files.writeString(file, "AISSTREAM_API_KEY=" + FILE_VALUE + "\n");
+            edt(() -> {
+                panel.keysFileField.setText(file.toString());
+                panel.keysFileField.postActionEvent();
+            });
+            assertEquals(file.toString(), settings.keysFile());
+            await(() -> panel.keyStatusText("AISSTREAM_API_KEY").endsWith("keys file"), "the row following the file");
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void aBlankKeysFileGoesBackToTheDefaultAndABadOneIsRefused() throws Exception {
+        settings.setKeysFile("/somewhere");
+        edt(() -> panel.loadFromSettings());
+        edt(() -> {
+            panel.keysFileField.setText("   ");
+            panel.keysFileField.postActionEvent();
+        });
+        assertEquals(Settings.DEFAULT_KEYS_FILE, settings.keysFile());
+        edt(() -> assertEquals(Settings.DEFAULT_KEYS_FILE, panel.keysFileField.getText()));
+        edt(() -> {
+            panel.keysFileField.setText("bad\u0007path");
+            panel.keysFileField.postActionEvent();
+        });
+        edt(() -> assertEquals(FeedsPanel.INVALID_COLOR, panel.keysFileField.getBackground()));
+        assertEquals(Settings.DEFAULT_KEYS_FILE, settings.keysFile());
+    }
+
+    @Test
+    void noKeyValueAppearsAnywhereInThePanel() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("keys", ".txt");
+        try {
+            java.nio.file.Files.writeString(file, "FIRMS_MAP_KEY=" + FILE_VALUE + "\n");
+            env.put("TOMTOM_API_KEY", ENV_VALUE);
+            settings.setKeysFile(file.toString());
+            keys.get("TOMTOM_API_KEY");
+            keys.get("FIRMS_MAP_KEY");
+            await(() -> panel.keyStatusText("FIRMS_MAP_KEY").endsWith("keys file"), "the rows to refresh");
+            StringBuilder everything = new StringBuilder();
+            edt(() -> collectText(panel, everything));
+            assertTrue(everything.length() > 100, "the walk found the panel's text");
+            assertTrue(!everything.toString().contains(ENV_VALUE) && !everything.toString().contains(FILE_VALUE), everything.toString());
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    private static void collectText(java.awt.Component c, StringBuilder out) {
+        if (c instanceof javax.swing.JLabel l) {
+            out.append(l.getText()).append('|');
+        }
+        if (c instanceof javax.swing.text.JTextComponent t) {
+            out.append(t.getText()).append('|');
+        }
+        if (c instanceof javax.swing.AbstractButton b) {
+            out.append(b.getText()).append('|');
+        }
+        if (c instanceof javax.swing.JComponent jc) {
+            out.append(jc.getToolTipText()).append('|');
+            if (jc.getAccessibleContext() != null) {
+                out.append(jc.getAccessibleContext().getAccessibleName()).append('|')
+                        .append(jc.getAccessibleContext().getAccessibleDescription()).append('|');
+            }
+        }
+        if (c instanceof java.awt.Container k) {
+            for (java.awt.Component child : k.getComponents()) {
+                collectText(child, out);
+            }
+        }
+    }
+
     /** A docked TAKX panel is narrow; a row wider than that is clipped and its controls can't be reached. */
     @Test
     void everyRowFitsANarrowDockedPanel() throws Exception {
@@ -252,7 +350,7 @@ class FeedsPanelTest {
         custom.setRadiusKm(40);
         custom.setEnabledFeeds(List.of("eonet"));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new FeedsPanel.Hooks(null, null, null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new KeyResolver(custom, env::get), new FeedsPanel.Hooks(null, null, null, null, null)));
         assertFalse(p[0].showLocal.isSelected());
         assertTrue(p[0].sendServer.isSelected());
         assertTrue(p[0].pinnedMode.isSelected());
@@ -423,7 +521,7 @@ class FeedsPanelTest {
         List<String> before = new ArrayList<>();
         Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new FeedsPanel.Hooks(null, null, null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new KeyResolver(new Settings(), env::get), new FeedsPanel.Hooks(null, null, null, null, null)));
         edt(() -> p[0].startStop.doClick());
         await(controller::running, "started by the second panel");
         controller.stop();

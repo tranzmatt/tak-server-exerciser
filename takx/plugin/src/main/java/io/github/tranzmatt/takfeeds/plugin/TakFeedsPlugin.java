@@ -23,6 +23,7 @@ import io.github.tranzmatt.takfeeds.core.FeedOptions;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.HttpSource;
 import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
+import io.github.tranzmatt.takfeeds.core.KeyResolver;
 import io.github.tranzmatt.takfeeds.core.PositionMode;
 import io.github.tranzmatt.takfeeds.core.PositionResolver;
 import io.github.tranzmatt.takfeeds.core.Settings;
@@ -107,7 +108,7 @@ public class TakFeedsPlugin extends AAppPlugin {
         PositionResolver resolver = position;
         picker = new MapPicker(globes);
         overlay = new PinOverlay(localSink);
-        panel = new FeedsPanel(settings, built, resolver,
+        panel = new FeedsPanel(settings, built, resolver, new KeyResolver(settings, System::getenv),
                 new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, () -> "", () -> { }));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
