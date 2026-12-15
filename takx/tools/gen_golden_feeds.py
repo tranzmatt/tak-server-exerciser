@@ -9,6 +9,7 @@ import os
 from tak_feeds.feeds.adsb import AdsbFeed
 from tak_feeds.feeds.base import Area
 from tak_feeds.feeds.eonet import EonetFeed
+from tak_feeds.feeds.firms import FirmsFeed
 from tak_feeds.feeds.tomtom import TomTomTrafficFeed
 
 AREA = Area("t", 27.9506, -82.4572, 60)  # keep in sync with FeedGolden.AREA in the Java tests
@@ -44,3 +45,21 @@ http = StubHttp(json.loads((FIXTURES / "tomtom.json").read_text(encoding="utf-8"
 events = TomTomTrafficFeed(http, {}).fetch([AREA])
 write_lines(GOLDEN / "traffic.xml", [one_line(e.to_xml(NOW)) for e in events])
 write_lines(GOLDEN / "traffic.requests.txt", http.requests)
+
+
+class StubTextHttp:
+    def __init__(self, text):
+        self.text = text
+        self.requests = []
+
+    def get_text(self, url, params=None):
+        self.requests.append(url)
+        return self.text
+
+
+FIRMS_KEY = "golden-" + "firms-key"
+os.environ["FIRMS" + "_MAP_" + "KEY"] = FIRMS_KEY
+http = StubTextHttp((FIXTURES / "firms.csv").read_text(encoding="utf-8"))
+events = FirmsFeed(http, {}).fetch([AREA])
+write_lines(GOLDEN / "firms.xml", [one_line(e.to_xml(NOW)) for e in events])
+write_lines(GOLDEN / "firms.requests.txt", http.requests)
