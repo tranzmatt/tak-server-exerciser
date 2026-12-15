@@ -3,7 +3,7 @@
 A TAKX desktop plugin that puts live public data on your map and/or sends it to your TAK Server, so a
 second client sees it. It is the TAKX counterpart of the Python/Docker tool in [`../feeds`](../feeds).
 
-Slice 1 (this version) has two feeds that need no API key: **aircraft** (adsb.lol) and **natural events**
+This version has two feeds that need no API key: **aircraft** (adsb.lol) and **natural events**
 (NASA EONET: wildfires, storms, volcanoes). Design: [`docs/superpowers/specs/2026-12-14-takx-plugin-design.md`](../docs/superpowers/specs/2026-12-14-takx-plugin-design.md).
 
 ## Requirements
@@ -33,13 +33,27 @@ there is no toolbar button to find.)
 - **Show on my map**: the data appears on this client's own map, as if it had arrived from the network.
 - **Send to server**: the same data is also sent to the connected TAK Server, so other clients see it.
   Both are on by default and independent. With no server connected, the map still works.
-- **Position**: *Client location* follows this client's own location (whatever it uses: its GPS plugin, gpsd,
-  a fixed point). *Pinned spot* uses a spot you choose, by typing latitude and longitude (press Enter) or by
-  pressing **Pick on map** and clicking the globe (dragging still pans; Esc or **Cancel pick** abandons it).
-  A pinned spot also shows as a marker and a radius ring on **your own map only**. **Clear** removes it and
-  goes back to the client location. If the client has no fix, the pinned spot is used if there is one.
+- **Position**: where the data is fetched around. Pick one source:
+  - *Client location*: follows this client's own location (whatever it uses: its GPS plugin, gpsd, a fixed point).
+  - *gpsd*: the plugin connects itself to the gpsd server you type (host and port, default `127.0.0.1:2947`) and
+    follows it. The line under it says `connected, no fix`, `fix`, or why it is `unreachable`. A fix older than
+    60 s counts as no fix, and the plugin reconnects by itself (1 s, doubling to 30 s). Only one gpsd connection is
+    open, and only while *gpsd* is the chosen source.
+  - *Pinned spot*: a spot you choose, by typing latitude and longitude (press Enter) or by pressing **Pick on
+    map** and clicking the globe (dragging still pans; Esc or **Cancel pick** abandons it). A pinned spot also shows
+    as a marker and a radius ring on **your own map only**. **Clear** removes it and goes back to the client location.
+  - If the chosen client or gpsd source has no fix, the pinned spot is used if there is one.
 - **Radius**: how far around the position to look, 1 to 2000 km (default 150).
 - **Feeds**: tick the ones you want; each shows its state, how many events it has sent, and its last error.
+- **API keys**: the section lists TomTom, FIRMS and AISstream and says where each key was found: `environment`,
+  `keys file` or `missing`. A key is looked up in the environment first (TAKX must have been started from a
+  shell where it is set), then in a keys file (default `~/.bashrc.keys`; change the path in the panel). The file is
+  *read*, never run, and only these three names are looked at: lines `NAME=value` and `export NAME=value`, with
+  optional quotes and a trailing `# comment`; anything needing shell expansion (`$(...)`, backticks, `${...}`) is
+  ignored. Both the environment and the file belong to the user who started TAKX, so a key set for one user is not
+  seen by another. **No feed uses these keys yet** (traffic, fires and ships arrive in later slices); this is the
+  part that finds and protects them. Key values are never shown, saved by this plugin, or written to the log:
+  they are masked in every error message.
 - Choices are saved through TAKX. No API keys or passwords are ever saved or shown.
 
 Every 60 seconds a line is written to `takx.log`: `tak-feeds: local=<n> server=<n> position=... feeds=...`.
@@ -124,10 +138,10 @@ has not been tried.
 the Python output. The server adds a `_flow-tags_` element and re-serialises the XML (no space before `/>`); that is
 the server, not the plugin. Byte-for-byte equality of what the plugin itself emits is covered by the golden tests.
 
-## Known limits (slice 1)
+## Known limits
 
-- Only aircraft and natural events. No gpsd selection of its own (it follows the client's location), no API-key
-  settings, and none of the keyed feeds (traffic, fires, ships, weather, earthquakes) yet.
+- Only aircraft and natural events so far. The weather, traffic, fire and ship feeds are still to come.
+- API keys come only from the environment or a keys file; there is no way to type one into the panel yet.
 - Not tried on TAKX 5.9.0 / Java 25.
 - Position follows one area; changes of less than 5% of the radius (at least 0.25 km) are ignored on purpose so
   GPS noise does not restart polling.

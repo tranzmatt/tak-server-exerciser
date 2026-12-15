@@ -20,6 +20,7 @@ import io.github.tranzmatt.takfeeds.core.ControllerOptions;
 import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
 import io.github.tranzmatt.takfeeds.core.FeedOptions;
+import io.github.tranzmatt.takfeeds.core.GpsdFollower;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.HttpSource;
 import io.github.tranzmatt.takfeeds.core.JdkHttpSource;
@@ -67,6 +68,7 @@ public class TakFeedsPlugin extends AAppPlugin {
     private FeedsPanel panel;
     private FeedController controller;
     private PositionResolver position;
+    private GpsdFollower gpsd;
     private LocalMapSink localSink;
     private ServerSink serverSink;
     private MapPicker picker;
@@ -86,7 +88,8 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     @Override
     public void start() {
-        position = new PositionResolver(settings, new ClientLocationSource(location), java.util.Optional::empty, msg -> LOG.info("tak-feeds: {}", msg));
+        gpsd = new GpsdFollower(settings, Clock.systemUTC());
+        position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg));
         localSink = new LocalMapSink(receiver);
         serverSink = new ServerSink(commo, servers);
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
@@ -109,7 +112,7 @@ public class TakFeedsPlugin extends AAppPlugin {
         picker = new MapPicker(globes);
         overlay = new PinOverlay(localSink);
         panel = new FeedsPanel(settings, built, resolver, new KeyResolver(settings, System::getenv),
-                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, () -> "", () -> { }));
+                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
                 .setIcon(ICON_URL)
@@ -163,6 +166,14 @@ public class TakFeedsPlugin extends AAppPlugin {
         }
     }
 
+    private void closeGpsd() {
+        GpsdFollower g = gpsd;
+        gpsd = null;
+        if (g != null) {
+            g.close();
+        }
+    }
+
     private void takeDownMapHelpers() {
         MapPicker mapPicker = picker;
         picker = null;
@@ -178,8 +189,9 @@ public class TakFeedsPlugin extends AAppPlugin {
 
     private void logStatus() {
         try {
-            LOG.info("tak-feeds: local={} (refused {}) server={} position={} feeds={}", localSink.sent(), localSink.failed(),
-                    serverSink.sent(), position.describe(), controller.status());
+            String gpsdText = gpsd.statusText();
+            LOG.info("tak-feeds: local={} (refused {}) server={} position={}{} feeds={}", localSink.sent(), localSink.failed(),
+                    serverSink.sent(), position.describe(), gpsdText.isEmpty() ? "" : " [" + gpsdText + "]", controller.status());
         } catch (RuntimeException e) {
             LOG.warn("tak-feeds: status line failed", e);
         }
@@ -196,6 +208,7 @@ public class TakFeedsPlugin extends AAppPlugin {
             controller = null;
         }
         takeDownMapHelpers();
+        closeGpsd();
         if (panel != null) {
             panel.dispose();
             ui.removeComponent(panel);
@@ -223,5 +236,6 @@ public class TakFeedsPlugin extends AAppPlugin {
     @Override
     public void shutdown() {
         takeDownMapHelpers();
+        closeGpsd();
     }
 }
