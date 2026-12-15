@@ -87,6 +87,8 @@ Facts the adapter relies on, verified by loading the plugin in a real TAKX:
 - **Map clicks**: `IGlobeManager.getPrimaryGlobeDelegate().getWorldWindow()` is a WorldWind `WorldWindow`;
   `getInputHandler().addMouseListener/addKeyListener` observe input without stopping panning, and
   `getCurrentPosition()` is the point under the pointer. `Position.getLatitude()` is declared on `LatLon`.
+- **Removing a local marker**: a `t-x-d-d` event with `<link uid="..." relation="p-p" type="..."/><__forcedelete/>`
+  sent to `ICotEventReceiver` removes it from the map (verified for the pin marker and radius circle).
 - **Persistence**: `AAppPlugin.store()` / `restore(String)` (from `IPersist`). TAKX stopped by SIGTERM does not
   run plugin `stop()` or save, so judge persistence from a normal close.
 - **Logging**: plugins use `org.slf4j.Logger`; lines appear in `<TAKX>/takx.log`.
