@@ -10,7 +10,7 @@ public final class Feeds {
     /** Identifies this tool to the public data services it polls. */
     public static final String USER_AGENT = "tak-feeds-takx/0.1 (+https://github.com/tranzmatt/tak-server-exerciser)";
 
-    private static final List<String> NAMES = List.of("adsb", "eonet", "traffic", "firms", "ais");
+    private static final List<String> NAMES = List.of("adsb", "nws", "eonet", "traffic", "firms", "ais");
 
     private Feeds() {}
 
@@ -33,6 +33,7 @@ public final class Feeds {
         return switch (name) {
             case "adsb" -> new AdsbFeed(http, options);
             case "eonet" -> new EonetFeed(http, options);
+            case "nws" -> new NwsFeed(http, options);
             case "traffic" -> new TrafficFeed(http, options, keys);
             case "firms" -> new FirmsFeed(http, options, keys);
             case "ais" -> new AisFeed(sockets, options, keys);
@@ -43,12 +44,19 @@ public final class Feeds {
     /** The name of the API key this feed needs (see {@link KeyNames}), or null when it needs none. */
     public static String requiredKey(String feedName) {
         return switch (feedName) {
-            case "adsb", "eonet" -> null;
+            case "adsb", "nws", "eonet" -> null;
             case "traffic" -> TrafficFeed.KEY_NAME;
             case "firms" -> FirmsFeed.KEY_NAME;
             case "ais" -> AisFeed.KEY_NAME;
             default -> throw new IllegalArgumentException("unknown feed: " + feedName);
         };
+    }
+
+    /** For polls that make many requests: ends the poll once the plugin has been asked to stop. */
+    static void checkStopped() throws IOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IOException("stopped");
+        }
     }
 
     /** GETs a URL and parses the body as a JSON object. */

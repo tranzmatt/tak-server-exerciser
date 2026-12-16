@@ -98,3 +98,33 @@ def _without_key(text):
 
 
 write_lines(GOLDEN / "ais.subscribe.txt", [_without_key(t) for t in ws.sent])
+
+
+# Weather feeds. Their output depends on the time of day, so they get a fixed one.
+# keep WEATHER_NOW in sync with the Java tests
+from datetime import datetime  # noqa: E402
+
+from tak_feeds.feeds.nws import NwsFeed  # noqa: E402
+
+WEATHER_NOW = datetime.fromisoformat("2026-12-14T23:00:00+00:00")
+
+
+class RoutedHttp(StubHttp):
+    """Answers by the first route whose key is part of the URL."""
+
+    def __init__(self, routes):
+        super().__init__(None)
+        self.routes = routes
+
+    def get_json(self, url, params=None):
+        self.payload = next(v for k, v in self.routes.items() if k in url)
+        return super().get_json(url, params)
+
+
+zones = json.loads((FIXTURES / "nws_zones.json").read_text(encoding="utf-8"))
+http = RoutedHttp({"alerts/active": zones["alerts"], **zones["zones"]})
+nws = NwsFeed(http, {})
+events_for = nws.events_for
+nws.events_for = lambda feature, area: events_for(feature, area, WEATHER_NOW)
+write_lines(GOLDEN / "nws.xml", [one_line(e.to_xml(NOW)) for e in nws.fetch([AREA])])
+write_lines(GOLDEN / "nws.requests.txt", http.requests)

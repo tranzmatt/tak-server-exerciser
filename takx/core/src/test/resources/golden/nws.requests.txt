@@ -1,0 +1,10 @@
+https://api.weather.gov/alerts/active?point=27.9506,-82.4572&status=actual
+https://api.weather.gov/alerts/active?point=28.2744,-82.4572&status=actual
+https://api.weather.gov/alerts/active?point=28.1121,-82.1393&status=actual
+https://api.weather.gov/alerts/active?point=27.7884,-82.1403&status=actual
+https://api.weather.gov/alerts/active?point=27.6268,-82.4572&status=actual
+https://api.weather.gov/alerts/active?point=27.7884,-82.7741&status=actual
+https://api.weather.gov/alerts/active?point=28.1121,-82.7751&status=actual
+https://api.weather.gov/zones/forecast/FLZ001
+https://api.weather.gov/zones/forecast/FLZ002
+https://api.weather.gov/zones/forecast/FLZ003
