@@ -107,6 +107,17 @@ class NwsTests(unittest.TestCase):
         shapes = [e for e in REGISTRY["nws"](Router(r)).fetch([TAMPA]) if e.type == "u-d-f"]
         self.assertEqual(len(shapes), 1)
 
+    def test_each_zone_gets_its_largest_piece_before_any_small_one(self):
+        r = self.routes()
+        islands = [[square(27.95 + i * 0.01, -82.45, 0.02)] for i in range(7)]   # nearer than any other zone
+        r["FLZ001"] = {"geometry": {"type": "MultiPolygon",
+                                    "coordinates": islands + [[square(27.9, -82.1, 0.2)]]}}   # its mainland
+        r["FLZ003"] = {"geometry": {"type": "Polygon", "coordinates": [square(28.4, -82.45, 0.2)]}}
+        shapes = [e for e in REGISTRY["nws"](Router(r)).fetch([TAMPA]) if e.type == "u-d-f"]
+        first_three = sorted((round(e.lat, 1), round(e.lon, 2)) for e in shapes[:3])
+        self.assertEqual(first_three, [(27.9, -82.1), (28.3, -82.2), (28.4, -82.45)])
+        self.assertEqual(len(shapes), 6)                                         # islands fill what is left
+
     def test_own_geometry_and_no_shapes_option(self):
         poly = {"type": "Polygon", "coordinates": [square(27.95, -82.45, 0.3)]}
         a = self.alert(affectedZones=[])

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from ..cot import CotEvent
 from ..geo import (argb, destination, haversine_km, outer_rings, point_in_ring,
-                   ring_centroid, simplify_ring)
+                   ring_area, ring_centroid, simplify_ring)
 from .base import Area, Feed
 
 log = logging.getLogger(__name__)
@@ -88,25 +88,33 @@ class NwsFeed(Feed):
         return self._zones[url]
 
     def _rings_near(self, feature: dict, area: Area) -> list:
+        """Rings that reach into the area: every zone's largest piece first, then the rest, each nearest first.
+
+        Coastal zones have hundreds of island pieces, which would otherwise use up the shapes of an alert.
+        """
         props = feature.get("properties") or {}
-        rings = outer_rings(feature.get("geometry"))
-        if not rings:
-            for url in props.get("affectedZones") or []:
-                rings.extend(self._zone_rings(url))
-        near = []
-        for ring in rings:
-            if not ring:
-                continue
-            inside = point_in_ring(area.lat, area.lon, ring)
-            xs, ys = [c[0] for c in ring], [c[1] for c in ring]
-            if not inside and max(max(xs) - min(xs), max(ys) - min(ys)) < MIN_RING_SPAN_DEG:
-                continue  # skip island fragments: they clutter the map
-            close = inside or min(haversine_km(area.lat, area.lon, y, x) for x, y in ring[::3]) <= area.radius_km
-            if close:
-                clat, clon = ring_centroid(ring)
-                near.append((0.0 if inside else haversine_km(area.lat, area.lon, clat, clon), ring))
-        near.sort(key=lambda t: t[0])
-        return [r for _, r in near]
+        groups = [outer_rings(feature.get("geometry"))]
+        if not groups[0]:
+            groups = [self._zone_rings(url) for url in props.get("affectedZones") or []]
+        largest, others = [], []
+        for rings in groups:
+            near = []
+            for ring in rings:
+                if not ring:
+                    continue
+                inside = point_in_ring(area.lat, area.lon, ring)
+                xs, ys = [c[0] for c in ring], [c[1] for c in ring]
+                if not inside and max(max(xs) - min(xs), max(ys) - min(ys)) < MIN_RING_SPAN_DEG:
+                    continue  # skip island fragments: they clutter the map
+                close = inside or min(haversine_km(area.lat, area.lon, y, x) for x, y in ring[::3]) <= area.radius_km
+                if close:
+                    clat, clon = ring_centroid(ring)
+                    near.append((0.0 if inside else haversine_km(area.lat, area.lon, clat, clon), ring))
+            if near:
+                biggest = max(range(len(near)), key=lambda i: ring_area(near[i][1]))
+                largest.append(near.pop(biggest))
+                others.extend(near)
+        return [r for tier in (largest, others) for _, r in sorted(tier, key=lambda t: t[0])]
 
     # -- conversion ----------------------------------------------------------------
     def _stale_for(self, props: dict, now: datetime) -> float:

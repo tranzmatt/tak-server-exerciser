@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Active US weather alerts from the National Weather Service (no API key). Port of {@code nws.py}: most alerts only
@@ -161,16 +162,37 @@ public final class NwsFeed implements Feed {
         return rings;
     }
 
-    /** The alert's rings that reach into the area, the containing or nearest one first. */
+    /**
+     * The alert's rings that reach into the area: every zone's largest piece first, then the rest, each the
+     * containing or nearest one first. Coastal zones have hundreds of island pieces, which would otherwise use up
+     * the shapes of an alert.
+     */
     private List<List<double[]>> ringsNear(Map<String, Object> feature, Area area) throws IOException {
-        List<List<double[]>> rings = Geo.outerRings(Feeds.asMap(feature.get("geometry")));
-        if (rings.isEmpty() && properties(feature).get("affectedZones") instanceof List<?> urls) {
+        List<List<List<double[]>>> groups = new ArrayList<>();
+        groups.add(Geo.outerRings(Feeds.asMap(feature.get("geometry"))));
+        if (groups.get(0).isEmpty() && properties(feature).get("affectedZones") instanceof List<?> urls) {
             for (Object url : urls) {
                 if (url instanceof String s) {
-                    rings.addAll(zoneRings(s));
+                    groups.add(zoneRings(s));
                 }
             }
         }
+        List<Near> largest = new ArrayList<>();
+        List<Near> others = new ArrayList<>();
+        for (List<List<double[]>> rings : groups) {
+            List<Near> near = near(rings, area);
+            near.stream().max(Comparator.comparingDouble(n -> Geo.area(n.ring()))).ifPresent(biggest -> {
+                near.remove(biggest);
+                largest.add(biggest);
+            });
+            others.addAll(near);
+        }
+        largest.sort(Comparator.comparingDouble(Near::distanceKm));
+        others.sort(Comparator.comparingDouble(Near::distanceKm));
+        return Stream.concat(largest.stream(), others.stream()).map(Near::ring).toList();
+    }
+
+    private static List<Near> near(List<List<double[]>> rings, Area area) {
         List<Near> near = new ArrayList<>();
         for (List<double[]> ring : rings) {
             boolean inside = Geo.pointInRing(area.lat(), area.lon(), ring);
@@ -186,8 +208,7 @@ public final class NwsFeed implements Feed {
                 near.add(new Near(inside ? 0.0 : Geo.distanceKm(area.lat(), area.lon(), c[0], c[1]), ring));
             }
         }
-        near.sort(Comparator.comparingDouble(Near::distanceKm));
-        return near.stream().map(Near::ring).toList();
+        return near;
     }
 
     /** The larger of the ring's width and height, in degrees. */

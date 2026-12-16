@@ -95,6 +95,17 @@ public final class Geo {
         return new double[] {lat / open.size(), lon / open.size()};
     }
 
+    /** Planar area of a ring in square degrees, for comparing pieces that lie close together. */
+    static double area(List<double[]> ring) {
+        double twice = 0;
+        for (int i = 0, n = ring.size(); i < n; i++) {
+            double[] a = ring.get(i);
+            double[] b = ring.get((i + 1) % n);
+            twice += a[0] * b[1] - b[0] * a[1];
+        }
+        return Math.abs(twice) / 2;
+    }
+
     static boolean pointInRing(double lat, double lon, List<double[]> ring) {
         boolean inside = false;
         for (int i = 0, n = ring.size(); i < n; i++) {

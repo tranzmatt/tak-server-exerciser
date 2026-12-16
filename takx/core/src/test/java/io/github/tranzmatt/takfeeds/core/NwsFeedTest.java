@@ -180,6 +180,30 @@ class NwsFeedTest {
         }
     }
 
+    private static String square(double lat, double lon, double d) {
+        return "[[" + (lon - d) + "," + (lat - d) + "],[" + (lon + d) + "," + (lat - d) + "],[" + (lon + d) + "," + (lat + d)
+                + "],[" + (lon - d) + "," + (lat + d) + "]]";
+    }
+
+    @Test
+    void eachZoneGetsItsLargestPieceBeforeAnySmallOne() throws Exception {
+        StringBuilder islands = new StringBuilder();
+        for (int i = 0; i < 7; i++) {
+            islands.append('[').append(square(27.95 + i * 0.01, -82.45, 0.02)).append("],"); // nearer than any other zone
+        }
+        Map<String, String> zones = Map.of(
+                "FLZ001", "{\"geometry\":{\"type\":\"MultiPolygon\",\"coordinates\":[" + islands + "[" + square(27.9, -82.1, 0.2) + "]]}}",
+                "FLZ002", "{\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[" + square(28.3, -82.2, 0.1) + "]}}",
+                "FLZ003", "{\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[" + square(28.4, -82.45, 0.2) + "]}}");
+        List<String> shapes = xml(feed(new RoutedHttp((url, p) -> url.contains("alerts/active") ? alerts()
+                : zones.getOrDefault(url.substring(url.lastIndexOf('/') + 1), "{}"))).fetch(List.of(AREA)))
+                .stream().filter(x -> x.contains("uid=\"exerciser-nws-ecc4a80e77d27ea9-s")).toList();
+        assertEquals(6, shapes.size()); // islands fill what is left
+        List<String> centres = shapes.subList(0, 3).stream()
+                .map(x -> x.replaceAll(".*<point lat=\"([0-9.]{4}).*?lon=\"(-[0-9.]{5}).*", "$1 $2")).sorted().toList();
+        assertEquals(List.of("27.9 -82.10", "28.3 -82.20", "28.4 -82.45"), centres);
+    }
+
     @Test
     void stopsAtTheEventCap() throws Exception {
         NwsFeed feed = new NwsFeed(new RoutedHttp((url, p) -> normal(url)),
