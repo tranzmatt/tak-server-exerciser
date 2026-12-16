@@ -398,4 +398,32 @@ class AisFeedTest {
         assertEquals("ais", feed(new FakeConnector()).name());
         assertNull(null);
     }
+
+    private static String staticData(long mmsi, String name) {
+        return "{\"MessageType\":\"ShipStaticData\",\"MetaData\":{\"MMSI\":" + mmsi
+                + "},\"Message\":{\"ShipStaticData\":{\"UserID\":" + mmsi + ",\"CallSign\":\"" + name + "\"}}}";
+    }
+
+    @Test
+    void shipsNotHeardForAnHourAreForgotten() {
+        AisFeed f = feed(null);
+        f.handle(Json.parse(staticData(11, "OLD TIMER")), 0);
+        f.handle(Json.parse(position(11, 27.9, -82.4)), 0);
+        f.handle(Json.parse(position(22, 27.9, -82.4)), 3700);
+        assertEquals(1, f.trackedShips());
+        String again = f.handle(Json.parse(position(11, 27.9, -82.4)), 3701).orElseThrow().toXml(NOW);
+        assertEquals(false, again.contains("call OLD TIMER"));
+    }
+
+    @Test
+    void aShipStillBeingHeardKeepsItsStaticData() {
+        AisFeed f = feed(null);
+        f.handle(Json.parse(staticData(11, "STILL HERE")), 0);
+        for (int t = 0; t <= 7200; t += 600) {
+            f.handle(Json.parse(position(11, 27.9, -82.4)), t);
+            f.handle(Json.parse(position(11, 27.9, -82.4)), t + 1); // too soon to send, still heard
+        }
+        String last = f.handle(Json.parse(position(11, 27.9, -82.4)), 7800).orElseThrow().toXml(NOW);
+        assertEquals(true, last.contains("call STILL HERE"), last);
+    }
 }

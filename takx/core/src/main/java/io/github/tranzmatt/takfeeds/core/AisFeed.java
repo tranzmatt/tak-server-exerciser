@@ -26,6 +26,8 @@ public final class AisFeed implements StreamFeed {
             List.of("PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport");
     private static final double RADIUS_KM = 60;
     private static final double MIN_UPDATE_SECONDS = 15;
+    private static final double FORGET_AFTER_SECONDS = 3600;
+    private static final double PRUNE_EVERY_SECONDS = 60;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(30); // aisstream can take 10 s to answer
     private static final Duration LISTEN = Duration.ofSeconds(2);
     private static final Map<Integer, String> NAV_STATUS = Map.ofEntries(Map.entry(0, "under way (engine)"),
@@ -47,6 +49,8 @@ public final class AisFeed implements StreamFeed {
     private final LongSupplier nanoClock;
     private final Map<Long, ShipStatic> statics = new HashMap<>(); // kept across reconnects
     private final Map<Long, Double> lastSent = new HashMap<>();
+    private final Map<Long, Double> lastHeard = new HashMap<>(); // every ship in the two maps above is in here
+    private double lastPrune = Double.NEGATIVE_INFINITY;
 
     public AisFeed(WebSocketConnector connector, FeedOptions options, KeyLookup keys) {
         this(connector, options, keys, System::nanoTime);
@@ -143,6 +147,21 @@ public final class AisFeed implements StreamFeed {
 
     // ---- messages --------------------------------------------------------------------------------------------
 
+    synchronized int trackedShips() {
+        return lastHeard.size();
+    }
+
+    /** Drops ships that have been silent for a long time, so a long run does not keep every ship ever seen. */
+    private void forgetSilentShips(double now) {
+        if (now - lastPrune < PRUNE_EVERY_SECONDS) {
+            return;
+        }
+        lastPrune = now;
+        lastHeard.values().removeIf(heard -> now - heard > FORGET_AFTER_SECONDS);
+        statics.keySet().retainAll(lastHeard.keySet());
+        lastSent.keySet().retainAll(lastHeard.keySet());
+    }
+
     /** Turns one decoded aisstream message into an event, or nothing (static data is remembered for later). */
     synchronized Optional<CotEvent> handle(Object message, double nowSeconds) {
         if (!(message instanceof Map<?, ?> msg)) {
@@ -155,6 +174,8 @@ public final class AisFeed implements StreamFeed {
         if (mmsi == null) {
             return Optional.empty();
         }
+        forgetSilentShips(nowSeconds);
+        lastHeard.put(mmsi, nowSeconds);
         if ("ShipStaticData".equals(kind)) {
             statics.put(mmsi, new ShipStatic(text(body.get("Name")), body.get("Type"), text(body.get("Destination")),
                     text(body.get("CallSign")), body.get("ImoNumber"), map(body.get("Dimension"))));
