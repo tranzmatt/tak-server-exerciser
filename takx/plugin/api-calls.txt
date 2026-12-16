@@ -1,6 +1,9 @@
 # TAKX methods the adapter calls, one Class#method per line. Keep in step with plugin/src/main/java.
 # List the class that DECLARES each method (javap does not show inherited ones). check-api.sh fails if a TAKX build no longer has one of these.
 gov.tak.api.comms.commo.ICommonCommoManager#broadcastCoT
+gov.tak.api.comms.commo.ICommonCommoManager#addCotEventListener
+gov.tak.api.comms.commo.ICommonCommoManager#removeCotEventListener
+gov.tak.api.cot.event.CotEvent#getType
 gov.tak.api.cot.ICotEventReceiver#cotEventReceived
 gov.tak.api.cot.event.CotEvent#parse
 gov.tak.api.cot.event.CotEvent#isValid

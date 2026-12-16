@@ -1,8 +1,10 @@
 package io.github.tranzmatt.takfeeds.plugin;
 
 import gov.tak.api.comms.commo.ICommonCommoManager;
+import gov.tak.api.comms.commo.ICotEventListener;
 import gov.tak.api.comms.takserver.ITakServerConnectionManager;
 import gov.tak.api.cot.ICotEventReceiver;
+import gov.tak.api.cot.importer.ImportResult;
 import gov.tak.api.location.ILocationProviderManager;
 import gov.takx.api.plugin.annotations.AppPlugin;
 import gov.takx.api.plugin.annotations.PluginDescriptor;
@@ -37,6 +39,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -83,6 +86,8 @@ public class TakFeedsPlugin extends AAppPlugin {
     private MapPicker picker;
     private PinOverlay overlay;
     private volatile AreaHoverBox hover;
+    /** Hears events arriving from the network, so areas another client drew can be explained too. */
+    private ICotEventListener received;
     private ScheduledExecutorService scheduler;
 
     @Inject
@@ -128,6 +133,13 @@ public class TakFeedsPlugin extends AAppPlugin {
         overlay = new PinOverlay(localSink);
         AreaHoverBox hoverBox = new AreaHoverBox(globes, areas, Clock.systemUTC());
         hover = hoverBox;
+        received = event -> {
+            if ("u-d-f".equals(event.getType())) {
+                areas.note(event.toString());
+            }
+            return CompletableFuture.completedFuture(ImportResult.IGNORE); // only listening; TAKX discards this
+        };
+        commo.addCotEventListener(received);
         panel = new FeedsPanel(settings, built, resolver, keys,
                 new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync, this::keysChanged));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
@@ -200,6 +212,11 @@ public class TakFeedsPlugin extends AAppPlugin {
     }
 
     private void takeDownMapHelpers() {
+        ICotEventListener listener = received;
+        received = null;
+        if (listener != null) {
+            commo.removeCotEventListener(listener);
+        }
         AreaHoverBox hoverBox = hover;
         hover = null;
         if (hoverBox != null) {

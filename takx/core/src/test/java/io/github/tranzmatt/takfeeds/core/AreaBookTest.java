@@ -19,7 +19,7 @@ class AreaBookTest {
     }
 
     private static String shape(String uid, String name, String remarks, List<double[]> ring) {
-        return CotEvent.builder(uid, "u-d-f", ring.get(0)[1], ring.get(0)[0])
+        return CotEvent.builder("exerciser-" + uid, "u-d-f", ring.get(0)[1], ring.get(0)[0])
                 .callsign(name).remarks(remarks).shape(ring).staleSeconds(600).build().toXml(NOW);
     }
 
@@ -70,6 +70,22 @@ class AreaBookTest {
         book.note(shape("line", "A road", "r", open));
         book.note(CotEvent.builder("dot", "b-m-p-s-m", 30, -82).callsign("A dot").remarks("r").build().toXml(NOW));
         book.note("not xml at all u-d-f");
+        assertEquals(0, book.size());
+    }
+
+    @Test
+    void readsAShapeAsAnotherProgramWritesIt() {
+        book.note("<?xml version='1.0' encoding='UTF-8'?>\n<event how='h-e' stale='2026-12-16T12:10:00Z' type='u-d-f'"
+                + " uid='exerciser-nws-abc-s0' version='2.0'><point ce='9999999.0' hae='9999999.0' lat='30' le='9999999.0'"
+                + " lon='-82'/><detail><remarks>frost</remarks><link point='29,-83,9999999.0'/><link point='29,-81'/>"
+                + "<link point='31,-81'/><link point='29,-83,9999999.0'/><contact callsign='Frost Advisory (zone 1)'/>"
+                + "<_flow-tags_ x='y'/></detail></event>");
+        assertEquals(Optional.of("Frost Advisory\nfrost"), book.describe(29.5, -81.5, NOW));
+    }
+
+    @Test
+    void leavesOtherPeoplesShapesAlone() {
+        book.note(shape("x", "Mine", "r", square(30, -82)).replace("exerciser-x", "someone-elses-drawing"));
         assertEquals(0, book.size());
     }
 }

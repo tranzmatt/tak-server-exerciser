@@ -21,22 +21,26 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
-/** The filled areas put on the map, so that a point on it can be explained. Safe to use from any thread. */
+/** The filled areas tak-feeds put on the map, here or from another client, so that a point can be explained. Safe to use from any thread. */
 public final class AreaBook {
     private static final int MAX_DESCRIBED = 3;
+    private static final String OWN_UIDS = "exerciser-";
     private static final Pattern ZONE_NUMBER = Pattern.compile(" \\(zone \\d+\\)$");
 
     private record Shape(List<double[]> ring, String text, Instant stale) {}
 
     private final Map<String, Shape> shapes = new LinkedHashMap<>();
 
-    /** Remembers {@code xml} if it is a filled area; anything else is ignored. */
+    /** Remembers {@code xml} if it is a filled tak-feeds area; anything else is ignored. */
     public void note(String xml) {
-        if (!xml.contains("type=\"u-d-f\"")) {
+        if (!xml.contains("u-d-f")) {
             return; // most events are points; do not parse them
         }
         try {
             Element event = parse(xml);
+            if (!"u-d-f".equals(event.getAttribute("type")) || !event.getAttribute("uid").startsWith(OWN_UIDS)) {
+                return; // other people's drawings are left alone
+            }
             List<double[]> ring = new ArrayList<>();
             NodeList links = event.getElementsByTagName("link");
             for (int i = 0; i < links.getLength(); i++) {

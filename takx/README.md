@@ -43,8 +43,9 @@ there is no toolbar button to find.)
   - *nws*: every 5 minutes, active US alerts: a marker per alert and up to 6 of its zones as filled shapes coloured by
     severity. The name says until when it lasts ("... until Wed 7 PM"), and the marker stays until then. The first
     poll fetches each zone's outline and takes longer. Rest the pointer inside a filled area and a box says which
-    alert it is (all of them where they overlap). After a TAKX restart, areas still on the map from before answer
-    once *nws* has polled again.
+    alert it is (all of them where they overlap). This also works for areas received from the TAK Server, so a
+    second TAKX needs only the plugin installed, with no feeds running. After a TAKX restart, an area answers once it
+    has been drawn or received again.
   - *nws_obs*: every 10 minutes, up to 15 stations inside the radius with temperature and wind in the label; reports
     older than 3 hours are left out.
   - *nws* and *nws_obs* cover the US only; elsewhere their rows show the service's error.
