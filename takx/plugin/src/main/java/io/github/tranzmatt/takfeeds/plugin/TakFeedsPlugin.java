@@ -16,6 +16,7 @@ import gov.takx.api.ui.IUISpaceManager;
 import gov.takx.platform.ui.ComponentDescriptorBuilder;
 import jakarta.inject.Inject;
 import io.github.tranzmatt.takfeeds.core.Area;
+import io.github.tranzmatt.takfeeds.core.AreaBook;
 import io.github.tranzmatt.takfeeds.core.ControllerOptions;
 import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
@@ -81,6 +82,7 @@ public class TakFeedsPlugin extends AAppPlugin {
     private ServerSink serverSink;
     private MapPicker picker;
     private PinOverlay overlay;
+    private volatile AreaHoverBox hover;
     private ScheduledExecutorService scheduler;
 
     @Inject
@@ -101,7 +103,8 @@ public class TakFeedsPlugin extends AAppPlugin {
         }
         gpsd = new GpsdFollower(settings, Clock.systemUTC());
         position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg));
-        localSink = new LocalMapSink(receiver);
+        AreaBook areas = new AreaBook();
+        localSink = new LocalMapSink(receiver, areas);
         serverSink = new ServerSink(commo, servers);
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
         List<Feed> feeds = new ArrayList<>();
@@ -123,6 +126,8 @@ public class TakFeedsPlugin extends AAppPlugin {
         PositionResolver resolver = position;
         picker = new MapPicker(globes);
         overlay = new PinOverlay(localSink);
+        AreaHoverBox hoverBox = new AreaHoverBox(globes, areas, Clock.systemUTC());
+        hover = hoverBox;
         panel = new FeedsPanel(settings, built, resolver, keys,
                 new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync, this::keysChanged));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
@@ -139,6 +144,12 @@ public class TakFeedsPlugin extends AAppPlugin {
         scheduler.scheduleWithFixedDelay(this::logStatus, 60, 60, TimeUnit.SECONDS);
         // first save after TAKX has had time to hand its own copy back, then whenever something changed
         scheduler.scheduleWithFixedDelay(saver::saveIfChanged, 10, 3, TimeUnit.SECONDS);
+        // the map may not exist yet, so keep trying; attaching twice does nothing
+        scheduler.scheduleWithFixedDelay(() -> javax.swing.SwingUtilities.invokeLater(() -> {
+            if (hover == hoverBox) { // not after the plugin has stopped
+                hoverBox.attach();
+            }
+        }), 1, 3, TimeUnit.SECONDS);
         LOG.info("tak-feeds started");
     }
 
@@ -189,6 +200,11 @@ public class TakFeedsPlugin extends AAppPlugin {
     }
 
     private void takeDownMapHelpers() {
+        AreaHoverBox hoverBox = hover;
+        hover = null;
+        if (hoverBox != null) {
+            javax.swing.SwingUtilities.invokeLater(hoverBox::detach); // Swing work, and this may be the stop thread
+        }
         MapPicker mapPicker = picker;
         picker = null;
         if (mapPicker != null) {

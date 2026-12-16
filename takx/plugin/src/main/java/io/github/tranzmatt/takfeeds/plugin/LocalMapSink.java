@@ -3,6 +3,7 @@ package io.github.tranzmatt.takfeeds.plugin;
 import gov.tak.api.cot.ICotEventReceiver;
 import gov.tak.api.cot.event.CotEvent;
 import gov.tak.api.cot.importer.ImportResult;
+import io.github.tranzmatt.takfeeds.core.AreaBook;
 import io.github.tranzmatt.takfeeds.core.CotSink;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -10,11 +11,13 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Puts events on this client's own map, the same way a CoT message arriving from the network would. */
 final class LocalMapSink implements CotSink {
     private final ICotEventReceiver receiver;
+    private final AreaBook areas;
     private final AtomicLong sent = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
 
-    LocalMapSink(ICotEventReceiver receiver) {
+    LocalMapSink(ICotEventReceiver receiver, AreaBook areas) {
         this.receiver = receiver;
+        this.areas = areas;
     }
 
     @Override
@@ -45,6 +48,7 @@ final class LocalMapSink implements CotSink {
             }
         });
         sent.incrementAndGet();
+        areas.note(xml);
     }
 
     long sent() {

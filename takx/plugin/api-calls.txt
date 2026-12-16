@@ -19,6 +19,10 @@ gov.nasa.worldwind.WorldWindow#getInputHandler
 gov.nasa.worldwind.WorldWindow#getCurrentPosition
 gov.nasa.worldwind.event.InputHandler#addMouseListener
 gov.nasa.worldwind.event.InputHandler#removeMouseListener
+gov.nasa.worldwind.event.InputHandler#addMouseMotionListener
+gov.nasa.worldwind.event.InputHandler#removeMouseMotionListener
+gov.nasa.worldwind.event.InputHandler#addMouseWheelListener
+gov.nasa.worldwind.event.InputHandler#removeMouseWheelListener
 gov.nasa.worldwind.event.InputHandler#addKeyListener
 gov.nasa.worldwind.event.InputHandler#removeKeyListener
 gov.nasa.worldwind.geom.LatLon#getLatitude
