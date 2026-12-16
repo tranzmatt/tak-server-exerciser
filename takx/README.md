@@ -41,7 +41,7 @@ there is no toolbar button to find.)
   - *usgs*: every 5 minutes, earthquakes of magnitude 2.5 and up from the past day, inside the radius. In most places
     that is usually none.
   - *nws*: every 5 minutes, active US alerts: a marker per alert and up to 6 of its zones as filled shapes coloured by
-    severity, until the alert expires. The first poll fetches each zone's outline and takes longer.
+    severity. The name says until when it lasts ("... until Wed 7 PM"), and the marker stays until then. The first poll fetches each zone's outline and takes longer.
   - *nws_obs*: every 10 minutes, up to 15 stations inside the radius with temperature and wind in the label; reports
     older than 3 hours are left out.
   - *nws* and *nws_obs* cover the US only; elsewhere their rows show the service's error.
@@ -257,7 +257,7 @@ Not checked: the Windows reader for ships; the stale expiry of ship markers; the
 
 ## Known limits
 
-- An alert that is cancelled or replaced early stays on the map until the time it was first due to expire.
+- An alert that is cancelled or replaced early stays on the map until the time it was first due to end.
 - Remembered keys are a plain file readable only by you, not encrypted. There is no keychain or password vault support.
 - Not tried on TAKX 5.9.0 / Java 25.
 - Position follows one area; changes of less than 5% of the radius (at least 0.25 km) are ignored on purpose so

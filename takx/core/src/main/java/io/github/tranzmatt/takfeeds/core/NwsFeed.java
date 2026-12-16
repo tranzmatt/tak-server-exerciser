@@ -7,6 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -28,6 +30,9 @@ public final class NwsFeed implements Feed {
     private static final int MAX_SHAPES_PER_ALERT = 6;
     private static final int MAX_SHAPE_POINTS = 40;
     private static final int SAMPLE_RING_POINTS = 6;
+
+    private static final DateTimeFormatter ON_THE_HOUR = DateTimeFormatter.ofPattern("EEE h a", Locale.US);
+    private static final DateTimeFormatter WITH_MINUTES = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US);
 
     private record Colors(int stroke, int fill) {}
 
@@ -227,14 +232,19 @@ public final class NwsFeed implements Feed {
         String base = "exerciser-nws-" + sha1Hex(alertId(feature)).substring(0, 16);
         double stale = staleSeconds(props);
         String eventName = Feeds.truthy(props.get("event")) ? Feeds.pyStr(props.get("event")) : "Weather alert";
-        List<String> remarks = new ArrayList<>();
+        String summary = "severity " + orUnknown(props.get("severity")) + ", urgency " + orUnknown(props.get("urgency"));
+        String until = until(props);
+        if (!until.isEmpty()) {
+            eventName += " " + until;
+            summary += ", " + until;
+        }
+        List<String> remarks = new ArrayList<>(List.of(summary));
         for (String key : List.of("headline", "areaDesc")) {
             if (Feeds.truthy(props.get(key))) {
                 remarks.add(Feeds.pyStr(props.get(key)));
             }
         }
-        remarks.add("severity " + orUnknown(props.get("severity")) + ", urgency " + orUnknown(props.get("urgency")));
-        String text = String.join(" | ", remarks);
+        String text = String.join("\n", remarks);
         List<List<double[]>> rings = ringsNear(feature, area);
         double[] at = rings.isEmpty() ? new double[] {area.lat(), area.lon()} : Geo.centroid(rings.get(0));
         Colors colors = props.get("severity") instanceof String s && COLORS.containsKey(s) ? COLORS.get(s) : DEFAULT_COLORS;
@@ -256,8 +266,26 @@ public final class NwsFeed implements Feed {
         return out;
     }
 
+    /** "until Wed 7 PM" in the alert's own time zone: its end, else its expiry; empty if neither is ahead. */
+    private String until(Map<String, Object> props) {
+        Instant now = clock.get();
+        for (String key : List.of("ends", "expires")) {
+            if (props.get(key) instanceof String s) {
+                try {
+                    OffsetDateTime when = OffsetDateTime.parse(s);
+                    if (when.toInstant().isAfter(now)) {
+                        return "until " + (when.getMinute() == 0 ? ON_THE_HOUR : WITH_MINUTES).format(when);
+                    }
+                } catch (DateTimeParseException e) {
+                    // an unreadable time counts as not given
+                }
+            }
+        }
+        return "";
+    }
+
     private static String orUnknown(Object value) {
-        return value == null ? "?" : Feeds.pyStr(value);
+        return Feeds.truthy(value) ? Feeds.pyStr(value) : "?";
     }
 
     /**

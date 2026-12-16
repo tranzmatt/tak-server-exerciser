@@ -118,6 +118,22 @@ class NwsTests(unittest.TestCase):
         self.assertEqual(first_three, [(27.9, -82.1), (28.3, -82.2), (28.4, -82.45)])
         self.assertEqual(len(shapes), 6)                                         # islands fill what is left
 
+    def test_name_says_until_when_and_details_are_on_separate_lines(self):
+        feed = REGISTRY["nws"](Router({}))
+        now = datetime.fromisoformat("2026-12-14T18:00:00-05:00")
+
+        def marker(**props):
+            return feed.events_for(self.alert(affectedZones=[], **props), TAMPA, now)[0]
+
+        ev = marker(ends="2026-12-16T19:00:00-05:00")        # the event's end, in the alert's own time zone
+        self.assertEqual(ev.callsign, "Flood Watch until Wed 7 PM")
+        self.assertEqual(ev.remarks, "severity Severe, urgency Expected, until Wed 7 PM\nH\nA")
+        self.assertEqual(marker().callsign, "Flood Watch until Mon 7 PM")                  # no end: the expiry
+        self.assertEqual(marker(ends="2026-12-15T00:30:00-05:00").callsign, "Flood Watch until Tue 12:30 AM")
+        over = marker(expires="2026-12-14T12:00:00-05:00")                                # nothing ahead to say
+        self.assertEqual(over.callsign, "Flood Watch")
+        self.assertEqual(over.remarks, "severity Severe, urgency Expected\nH\nA")
+
     def test_own_geometry_and_no_shapes_option(self):
         poly = {"type": "Polygon", "coordinates": [square(27.95, -82.45, 0.3)]}
         a = self.alert(affectedZones=[])

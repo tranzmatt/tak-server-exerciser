@@ -38,6 +38,23 @@ def sample_points(area: Area, ring_points: int = 6) -> list[tuple[float, float]]
     return pts
 
 
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _until(props: dict, now: datetime) -> str:
+    """'until Wed 7 PM' in the alert's own time zone: its end, else its expiry; empty if neither is ahead."""
+    for key in ("ends", "expires"):
+        try:
+            when = datetime.fromisoformat(props[key])
+            if when <= now:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        minutes = f":{when.minute:02d}" if when.minute else ""
+        return f"until {WEEKDAYS[when.weekday()]} {when.hour % 12 or 12}{minutes} {'PM' if when.hour >= 12 else 'AM'}"
+    return ""
+
+
 class NwsFeed(Feed):
     name = "nws"
     default_interval = 300.0
@@ -141,9 +158,12 @@ class NwsFeed(Feed):
         stale = self._stale_for(props, now)
         base = "exerciser-nws-" + hashlib.sha1(alert_id.encode()).hexdigest()[:16]
         event_name = props.get("event") or "Weather alert"
-        remarks = " | ".join(r for r in (
-            props.get("headline"), props.get("areaDesc"),
-            f"severity {props.get('severity', '?')}, urgency {props.get('urgency', '?')}") if r)
+        summary = f"severity {props.get('severity') or '?'}, urgency {props.get('urgency') or '?'}"
+        until = _until(props, now)
+        if until:
+            event_name = f"{event_name} {until}"
+            summary = f"{summary}, {until}"
+        remarks = "\n".join(r for r in (summary, props.get("headline"), props.get("areaDesc")) if r)
         rings = self._rings_near(feature, area)
         if rings:
             lat, lon = ring_centroid(rings[0])

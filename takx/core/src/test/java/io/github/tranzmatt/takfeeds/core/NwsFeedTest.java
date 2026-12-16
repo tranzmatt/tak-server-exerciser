@@ -205,6 +205,23 @@ class NwsFeedTest {
     }
 
     @Test
+    void nameSaysUntilWhenAndDetailsAreOnSeparateLines() throws Exception {
+        String[][] cases = { // expires, ends, what the name adds
+            {"\"2026-12-15T00:00:00Z\"", "\"2026-12-16T19:00:00-05:00\"", " until Wed 7 PM"},
+            {"\"2026-12-14T19:00:00-05:00\"", "null", " until Mon 7 PM"},
+            {"null", "\"2026-12-15T00:30:00-05:00\"", " until Tue 12:30 AM"},
+            {"\"2026-12-14T12:00:00Z\"", "null", ""}};
+        for (String[] c : cases) {
+            String body = "{\"features\":[{\"id\":\"a\",\"properties\":{\"event\":\"Flood Watch\",\"severity\":\"Severe\","
+                    + "\"urgency\":\"Expected\",\"headline\":\"H\",\"areaDesc\":\"A\",\"expires\":" + c[0] + ",\"ends\":" + c[1] + "}}]}";
+            String line = xml(feed(new RoutedHttp((url, p) -> body)).fetch(List.of(AREA))).get(0);
+            assertTrue(line.contains("callsign=\"Flood Watch" + c[2] + "\""), line);
+            String until = c[2].isEmpty() ? "" : "," + c[2];
+            assertTrue(line.contains("<remarks>severity Severe, urgency Expected" + until + "\\nH\\nA</remarks>"), line);
+        }
+    }
+
+    @Test
     void stopsAtTheEventCap() throws Exception {
         NwsFeed feed = new NwsFeed(new RoutedHttp((url, p) -> normal(url)),
                 new FeedOptions(java.time.Duration.ofSeconds(300), 1800, 2), () -> WEATHER_NOW);
