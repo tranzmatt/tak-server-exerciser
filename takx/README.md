@@ -3,8 +3,9 @@
 A TAKX desktop plugin that puts live public data on your map and/or sends it to your TAK Server, so a
 second client sees it. It is the TAKX counterpart of the Python/Docker tool in [`../feeds`](../feeds).
 
-This version has five feeds. Two need no API key: **aircraft** (adsb.lol) and **natural events**
-(NASA EONET: wildfires, storms, volcanoes). Three need a free key: **traffic** (TomTom: crashes, closures, jams,
+This version has eight feeds. Five need no API key: **aircraft** (adsb.lol), **earthquakes** (USGS), **weather
+alerts** and **current conditions** (US National Weather Service) and **natural events** (NASA EONET: wildfires,
+storms, volcanoes). Three need a free key: **traffic** (TomTom: crashes, closures, jams,
 roadworks), **firms** (NASA FIRMS satellite fire hotspots) and **ais** (live ships from aisstream.io). Design: [`docs/superpowers/specs/2026-12-14-takx-plugin-design.md`](../docs/superpowers/specs/2026-12-14-takx-plugin-design.md).
 
 ## Requirements
@@ -35,7 +36,15 @@ there is no toolbar button to find.)
 - **Send to server**: the same data is also sent to the connected TAK Server, so other clients see it.
   Both are on by default and independent. With no server connected, the map still works.
 - **Feeds** (tick the ones you want, then Start):
-  - *adsb* and *eonet* need no key and start ticked.
+  - *adsb*, *usgs*, *nws*, *nws_obs* and *eonet* need no key and are ticked on a fresh install. A saved choice from
+    an earlier version is left as it is, so tick the new ones yourself.
+  - *usgs*: every 5 minutes, earthquakes of magnitude 2.5 and up from the past day, inside the radius. In most places
+    that is usually none.
+  - *nws*: every 5 minutes, active US alerts: a marker per alert and up to 6 of its zones as filled shapes coloured by
+    severity, until the alert expires. The first poll fetches each zone's outline and takes longer.
+  - *nws_obs*: every 10 minutes, up to 15 stations inside the radius with temperature and wind in the label; reports
+    older than 3 hours are left out.
+  - *nws* and *nws_obs* cover the US only; elsewhere their rows show the service's error.
   - When a server answers HTTP 429 (too many requests, which the free adsb.lol does when it is busy) the row shows
     `rate limited` and the feed waits before it asks again: as long as the server's `Retry-After` says (at most 10 minutes), or
     else twice the feed's interval, doubling with every further 429 up to 5 minutes. A good answer, **Stop**/**Start** or
@@ -101,7 +110,7 @@ Every 60 seconds a line is written to `takx.log`: `tak-feeds: local=<n> server=<
 
 ## Same behaviour as the Python tool
 
-The core (CoT building, the adsb, eonet, traffic, firms and ais feeds) is plain Java and is tested against **golden files generated
+The core (CoT building, all eight feeds) is plain Java and is tested against **golden files generated
 by the Python tool** from the same saved API responses, so the XML is identical, byte for byte. To regenerate
 them after changing the Python tool:
 
@@ -248,7 +257,7 @@ Not checked: the Windows reader for ships; the stale expiry of ship markers; the
 
 ## Known limits
 
-- Aircraft, natural events, traffic, fires and ships so far. The weather feeds (alerts, observations, earthquakes) are still to come.
+- An alert that is cancelled or replaced early stays on the map until the time it was first due to expire.
 - Remembered keys are a plain file readable only by you, not encrypted. There is no keychain or password vault support.
 - Not tried on TAKX 5.9.0 / Java 25.
 - Position follows one area; changes of less than 5% of the radius (at least 0.25 km) are ignored on purpose so
