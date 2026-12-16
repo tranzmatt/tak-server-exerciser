@@ -10,7 +10,7 @@ public final class Feeds {
     /** Identifies this tool to the public data services it polls. */
     public static final String USER_AGENT = "tak-feeds-takx/0.1 (+https://github.com/tranzmatt/tak-server-exerciser)";
 
-    private static final List<String> NAMES = List.of("adsb", "nws", "eonet", "traffic", "firms", "ais");
+    private static final List<String> NAMES = List.of("adsb", "nws", "nws_obs", "eonet", "traffic", "firms", "ais");
 
     private Feeds() {}
 
@@ -32,6 +32,7 @@ public final class Feeds {
     public static Feed create(String name, HttpSource http, WebSocketConnector sockets, FeedOptions options, KeyLookup keys) {
         return switch (name) {
             case "adsb" -> new AdsbFeed(http, options);
+            case "nws_obs" -> new NwsObsFeed(http, options);
             case "eonet" -> new EonetFeed(http, options);
             case "nws" -> new NwsFeed(http, options);
             case "traffic" -> new TrafficFeed(http, options, keys);
@@ -44,7 +45,7 @@ public final class Feeds {
     /** The name of the API key this feed needs (see {@link KeyNames}), or null when it needs none. */
     public static String requiredKey(String feedName) {
         return switch (feedName) {
-            case "adsb", "nws", "eonet" -> null;
+            case "adsb", "nws", "nws_obs", "eonet" -> null;
             case "traffic" -> TrafficFeed.KEY_NAME;
             case "firms" -> FirmsFeed.KEY_NAME;
             case "ais" -> AisFeed.KEY_NAME;

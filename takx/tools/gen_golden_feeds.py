@@ -128,3 +128,15 @@ events_for = nws.events_for
 nws.events_for = lambda feature, area: events_for(feature, area, WEATHER_NOW)
 write_lines(GOLDEN / "nws.xml", [one_line(e.to_xml(NOW)) for e in nws.fetch([AREA])])
 write_lines(GOLDEN / "nws.requests.txt", http.requests)
+
+
+from tak_feeds.feeds.nws_obs import NwsObsFeed  # noqa: E402
+
+obs_fixture = json.loads((FIXTURES / "obs_stations.json").read_text(encoding="utf-8"))
+http = RoutedHttp({"/observations/latest": json.loads((FIXTURES / "obs.json").read_text(encoding="utf-8")),
+                   "/points/": obs_fixture["points"], "/gridpoints/": obs_fixture["stations"]})
+nws_obs = NwsObsFeed(http, {})
+to_event = nws_obs.to_event
+nws_obs.to_event = lambda sid, name, lat, lon, p: to_event(sid, name, lat, lon, p, WEATHER_NOW)
+write_lines(GOLDEN / "nws_obs.xml", [one_line(e.to_xml(NOW)) for e in nws_obs.fetch([AREA])])
+write_lines(GOLDEN / "nws_obs.requests.txt", http.requests)
