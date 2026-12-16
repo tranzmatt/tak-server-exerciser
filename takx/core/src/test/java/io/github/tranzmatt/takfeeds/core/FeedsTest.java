@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class FeedsTest {
     @Test
     void namesListsTheImplementedFeeds() {
-        assertEquals(List.of("adsb", "nws", "nws_obs", "eonet", "traffic", "firms", "ais"), Feeds.names());
+        assertEquals(List.of("adsb", "usgs", "nws", "nws_obs", "eonet", "traffic", "firms", "ais"), Feeds.names());
     }
 
     @Test
@@ -23,6 +23,7 @@ class FeedsTest {
         assertEquals(new FeedOptions(Duration.ofSeconds(60), 900, 500), FeedOptions.defaultsFor("ais"));
         assertEquals(new FeedOptions(Duration.ofSeconds(300), 1800, 500), FeedOptions.defaultsFor("nws"));
         assertEquals(new FeedOptions(Duration.ofSeconds(600), 3600, 500), FeedOptions.defaultsFor("nws_obs"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(300), 3600, 500), FeedOptions.defaultsFor("usgs"));
         assertThrows(IllegalArgumentException.class, () -> FeedOptions.defaultsFor("nope"));
     }
 

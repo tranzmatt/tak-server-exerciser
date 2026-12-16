@@ -140,3 +140,12 @@ to_event = nws_obs.to_event
 nws_obs.to_event = lambda sid, name, lat, lon, p: to_event(sid, name, lat, lon, p, WEATHER_NOW)
 write_lines(GOLDEN / "nws_obs.xml", [one_line(e.to_xml(NOW)) for e in nws_obs.fetch([AREA])])
 write_lines(GOLDEN / "nws_obs.requests.txt", http.requests)
+
+
+from tak_feeds.feeds.usgs import UsgsFeed  # noqa: E402
+
+usgs_fixture = json.loads((FIXTURES / "usgs.json").read_text(encoding="utf-8"))
+for name, area in (("usgs", Area("dc", 38.9, -77.0, 60)), ("usgs_ak", Area("ak", 58.4, -155.8, 100))):
+    http = StubHttp(usgs_fixture)
+    write_lines(GOLDEN / f"{name}.xml", [one_line(e.to_xml(NOW)) for e in UsgsFeed(http, {}).fetch([area])])
+    write_lines(GOLDEN / f"{name}.requests.txt", http.requests)

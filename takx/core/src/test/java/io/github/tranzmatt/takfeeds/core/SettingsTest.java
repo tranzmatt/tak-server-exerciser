@@ -18,7 +18,7 @@ class SettingsTest {
         assertNull(s.pinLat());
         assertNull(s.pinLon());
         assertEquals(150.0, s.radiusKm());
-        assertEquals(Set.of("adsb", "nws", "nws_obs", "eonet"), s.enabledFeeds()); // keyless feeds only
+        assertEquals(Set.of("adsb", "usgs", "nws", "nws_obs", "eonet"), s.enabledFeeds()); // keyless feeds only
         assertEquals(50.0, s.sendRate());
     }
 
@@ -64,7 +64,7 @@ class SettingsTest {
         assertEquals(false, s.serverOutput(), "valid keys beside bad ones still apply");
         assertEquals(150.0, s.radiusKm());
         assertEquals(PositionMode.CLIENT, s.mode());
-        assertEquals(Set.of("adsb", "nws", "nws_obs", "eonet"), s.enabledFeeds()); // keyless feeds only
+        assertEquals(Set.of("adsb", "usgs", "nws", "nws_obs", "eonet"), s.enabledFeeds()); // keyless feeds only
         assertEquals(50.0, s.sendRate());
     }
 
@@ -207,7 +207,7 @@ class SettingsTest {
 
     @Test
     void aFreshInstallTicksOnlyTheFeedsThatNeedNoKey() {
-        assertEquals(java.util.Set.of("adsb", "nws", "nws_obs", "eonet"), new Settings().enabledFeeds());
+        assertEquals(java.util.Set.of("adsb", "usgs", "nws", "nws_obs", "eonet"), new Settings().enabledFeeds());
     }
 
     @Test
