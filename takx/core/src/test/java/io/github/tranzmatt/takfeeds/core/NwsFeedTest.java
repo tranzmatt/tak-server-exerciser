@@ -153,6 +153,21 @@ class NwsFeedTest {
     }
 
     @Test
+    void staleLastsUntilTheLaterOfExpiryAndEnd() throws Exception {
+        String past = "\"2026-12-14T12:00:00Z\"";
+        String soon = "\"2026-12-15T00:00:00Z\""; // an hour after WEATHER_NOW
+        String later = "\"2026-12-15T01:00:00Z\"";
+        String[][] cases = {
+            {past, later, "02:00"}, {later, soon, "02:00"}, {"null", soon, "01:00"}, {"\"not a date\"", soon, "01:00"},
+            {past, "null", "00:30"}, {past, past, "00:30"}};
+        for (String[] c : cases) {
+            String body = "{\"features\":[{\"id\":\"a\",\"properties\":{\"expires\":" + c[0] + ",\"ends\":" + c[1] + "}}]}";
+            String line = xml(feed(new RoutedHttp((url, p) -> body)).fetch(List.of(AREA))).get(0);
+            assertTrue(line.contains("stale=\"2026-01-01T" + c[2] + ":00.123Z\""), c[0] + " " + c[1] + ": " + line);
+        }
+    }
+
+    @Test
     void stopsAtTheEventCap() throws Exception {
         NwsFeed feed = new NwsFeed(new RoutedHttp((url, p) -> normal(url)),
                 new FeedOptions(java.time.Duration.ofSeconds(300), 1800, 2), () -> WEATHER_NOW);

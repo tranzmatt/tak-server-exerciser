@@ -109,18 +109,28 @@ class NwsFeed(Feed):
         return [r for _, r in near]
 
     # -- conversion ----------------------------------------------------------------
+    def _stale_for(self, props: dict, now: datetime) -> float:
+        """Seconds until the later of the message expiry and the event's end; the default if both have passed.
+
+        An active alert often carries an ``expires`` in the past while ``ends`` is still ahead.
+        """
+        left = []
+        for key in ("expires", "ends"):
+            try:
+                left.append((datetime.fromisoformat(props[key]) - now).total_seconds())
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not left or max(left) <= 0:
+            return self.stale_seconds
+        return min(max(max(left), 60.0), 86400.0)
+
     def events_for(self, feature: dict, area: Area, now: datetime | None = None) -> list[CotEvent]:
         props = feature.get("properties") or {}
         alert_id = props.get("id") or feature.get("id")
         if not alert_id:
             return []
         now = now or datetime.now(timezone.utc)
-        stale = self.stale_seconds
-        if props.get("expires"):
-            try:
-                stale = min(max((datetime.fromisoformat(props["expires"]) - now).total_seconds(), 60.0), 86400.0)
-            except ValueError:
-                pass
+        stale = self._stale_for(props, now)
         base = "exerciser-nws-" + hashlib.sha1(alert_id.encode()).hexdigest()[:16]
         event_name = props.get("event") or "Weather alert"
         remarks = " | ".join(r for r in (

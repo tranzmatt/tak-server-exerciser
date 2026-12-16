@@ -120,6 +120,21 @@ class NwsTests(unittest.TestCase):
         self.assertEqual(evs[0].stale_seconds, 3600)
         self.assertEqual((evs[0].lat, evs[0].lon), (TAMPA.lat, TAMPA.lon))
 
+    def test_stale_lasts_until_the_later_of_expiry_and_end(self):
+        feed = REGISTRY["nws"](Router({}))
+        now = datetime.fromisoformat("2026-12-14T18:00:00-05:00")
+
+        def stale(**times):
+            return feed.events_for(self.alert(affectedZones=[], **times), TAMPA, now)[0].stale_seconds
+
+        past, soon, later = "2026-12-14T12:00:00-05:00", "2026-12-14T19:00:00-05:00", "2026-12-14T20:00:00-05:00"
+        self.assertEqual(stale(expires=past, ends=later), 7200)   # message expired, event still running
+        self.assertEqual(stale(expires=later, ends=soon), 7200)
+        self.assertEqual(stale(expires=None, ends=soon), 3600)
+        self.assertEqual(stale(expires="not a date", ends=soon), 3600)
+        self.assertEqual(stale(expires=past, ends=None), 1800)    # both passed but still active: the feed default
+        self.assertEqual(stale(expires=past, ends=past), 1800)
+
     def test_all_queries_failing_raises(self):
         feed = REGISTRY["nws"](Router({"alerts/active": RuntimeError("offline")}))
         with self.assertRaises(RuntimeError):

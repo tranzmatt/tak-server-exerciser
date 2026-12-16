@@ -204,7 +204,7 @@ public final class NwsFeed implements Feed {
     private List<CotEvent> eventsFor(Map<String, Object> feature, Area area) throws IOException {
         Map<String, Object> props = properties(feature);
         String base = "exerciser-nws-" + sha1Hex(alertId(feature)).substring(0, 16);
-        double stale = staleSeconds(props.get("expires"));
+        double stale = staleSeconds(props);
         String eventName = Feeds.truthy(props.get("event")) ? Feeds.pyStr(props.get("event")) : "Weather alert";
         List<String> remarks = new ArrayList<>();
         for (String key : List.of("headline", "areaDesc")) {
@@ -237,17 +237,24 @@ public final class NwsFeed implements Feed {
         return value == null ? "?" : Feeds.pyStr(value);
     }
 
-    /** Until the alert expires, between a minute and a day; the feed's default if it does not say when. */
-    private double staleSeconds(Object expires) {
-        if (expires instanceof String s) {
-            try {
-                Duration left = Duration.between(clock.get(), OffsetDateTime.parse(s).toInstant());
-                return Math.min(Math.max(left.toMillis() / 1000.0, 60.0), 86400.0);
-            } catch (DateTimeParseException e) {
-                return options.staleSeconds();
+    /**
+     * Seconds until the later of the message expiry and the event's end (between a minute and a day); the feed's
+     * default if both have passed or neither is given. An active alert often has an expiry in the past.
+     */
+    private double staleSeconds(Map<String, Object> props) {
+        Instant now = clock.get();
+        double left = 0;
+        for (String key : List.of("expires", "ends")) {
+            if (props.get(key) instanceof String s) {
+                try {
+                    Duration until = Duration.between(now, OffsetDateTime.parse(s).toInstant());
+                    left = Math.max(left, until.toMillis() / 1000.0);
+                } catch (DateTimeParseException e) {
+                    // an unreadable time counts as not given
+                }
             }
         }
-        return options.staleSeconds();
+        return left > 0 ? Math.min(Math.max(left, 60.0), 86400.0) : options.staleSeconds();
     }
 
     private static String sha1Hex(String text) {
