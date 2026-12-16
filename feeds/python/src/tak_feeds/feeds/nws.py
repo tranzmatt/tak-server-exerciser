@@ -147,9 +147,11 @@ class NwsFeed(Feed):
         if self.shapes:
             for i, ring in enumerate(rings[: self.max_shapes_per_alert]):
                 clat, clon = ring_centroid(ring)
+                outline = simplify_ring(ring, self.max_shape_points)
+                outline.append(outline[0])  # TAK fills a shape only if it ends where it starts
                 out.append(CotEvent(
                     uid=f"{base}-s{i}", type="u-d-f", lat=clat, lon=clon, how="h-e",
                     callsign=f"{event_name} (zone {i + 1})", remarks=remarks, stale_seconds=stale,
-                    shape=simplify_ring(ring, self.max_shape_points), stroke_color=stroke, fill_color=fill,
+                    shape=outline, stroke_color=stroke, fill_color=fill,
                 ))
         return out

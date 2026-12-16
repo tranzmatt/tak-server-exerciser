@@ -95,6 +95,7 @@ class NwsTests(unittest.TestCase):
         self.assertEqual(root.attrib["type"], "u-d-f")
         links = root.findall("detail/link")
         self.assertGreaterEqual(len(links), 3)
+        self.assertEqual(links[0].attrib["point"], links[-1].attrib["point"])   # open ring = unfilled line in TAKX
         lat, lon = map(float, links[0].attrib["point"].split(","))
         self.assertTrue(27 < lat < 29 and -83 < lon < -82)
         self.assertEqual(root.find("detail/strokeColor").attrib["value"], str(argb(255, 255, 140, 0)))

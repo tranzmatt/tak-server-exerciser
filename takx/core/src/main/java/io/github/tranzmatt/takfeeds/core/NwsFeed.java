@@ -224,9 +224,11 @@ public final class NwsFeed implements Feed {
                 .build());
         for (int i = 0; i < Math.min(rings.size(), MAX_SHAPES_PER_ALERT); i++) {
             double[] c = Geo.centroid(rings.get(i));
+            List<double[]> outline = new ArrayList<>(Geo.simplifyRing(rings.get(i), MAX_SHAPE_POINTS));
+            outline.add(outline.get(0)); // TAKX fills a shape only if it ends where it starts
             out.add(CotEvent.builder(base + "-s" + i, "u-d-f", c[0], c[1])
                     .how("h-e").callsign(eventName + " (zone " + (i + 1) + ")").remarks(text).staleSeconds(stale)
-                    .shape(Geo.simplifyRing(rings.get(i), MAX_SHAPE_POINTS))
+                    .shape(outline)
                     .strokeColor(colors.stroke()).fillColor(colors.fill())
                     .build());
         }

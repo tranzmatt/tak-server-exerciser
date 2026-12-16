@@ -167,6 +167,19 @@ class NwsFeedTest {
         }
     }
 
+    /** TAKX fills a shape only when its last point repeats the first; otherwise it draws an open line. */
+    @Test
+    void everyShapeIsAClosedRing() throws Exception {
+        for (String line : xml(feed(new RoutedHttp((url, p) -> normal(url))).fetch(List.of(AREA)))) {
+            if (line.contains("type=\"u-d-f\"")) {
+                List<String> points = java.util.regex.Pattern.compile("<link point=\"([^\"]+)\"").matcher(line)
+                        .results().map(m -> m.group(1)).toList();
+                assertTrue(points.size() > 3 && points.size() <= 41, line);
+                assertEquals(points.get(0), points.get(points.size() - 1), line);
+            }
+        }
+    }
+
     @Test
     void stopsAtTheEventCap() throws Exception {
         NwsFeed feed = new NwsFeed(new RoutedHttp((url, p) -> normal(url)),
