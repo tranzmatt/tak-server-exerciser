@@ -23,6 +23,7 @@ import io.github.tranzmatt.takfeeds.core.ControllerOptions;
 import io.github.tranzmatt.takfeeds.core.Feed;
 import io.github.tranzmatt.takfeeds.core.FeedController;
 import io.github.tranzmatt.takfeeds.core.FeedOptions;
+import io.github.tranzmatt.takfeeds.core.Follow;
 import io.github.tranzmatt.takfeeds.core.GpsdFollower;
 import io.github.tranzmatt.takfeeds.core.Feeds;
 import io.github.tranzmatt.takfeeds.core.HttpSource;
@@ -84,6 +85,7 @@ public class TakFeedsPlugin extends AAppPlugin {
     private LocalMapSink localSink;
     private ServerSink serverSink;
     private MapPicker picker;
+    private MapFollower follower;
     private PinOverlay overlay;
     private volatile AreaHoverBox hover;
     /** Hears events arriving from the network, so areas another client drew can be explained too. */
@@ -107,7 +109,8 @@ public class TakFeedsPlugin extends AAppPlugin {
             LOG.info("tak-feeds: settings loaded from the saved file");
         }
         gpsd = new GpsdFollower(settings, Clock.systemUTC());
-        position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg));
+        Follow follow = new Follow(Clock.systemUTC());
+        position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg), follow);
         AreaBook areas = new AreaBook(Clock.systemUTC());
         localSink = new LocalMapSink(receiver, areas);
         serverSink = new ServerSink(commo, servers);
@@ -130,6 +133,7 @@ public class TakFeedsPlugin extends AAppPlugin {
         FeedController built = controller;
         PositionResolver resolver = position;
         picker = new MapPicker(globes);
+        follower = new MapFollower(globes, follow);
         overlay = new PinOverlay(localSink);
         AreaHoverBox hoverBox = new AreaHoverBox(globes, areas, Clock.systemUTC());
         hover = hoverBox;
@@ -141,7 +145,8 @@ public class TakFeedsPlugin extends AAppPlugin {
         };
         commo.addCotEventListener(received);
         panel = new FeedsPanel(settings, built, resolver, keys,
-                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync, this::keysChanged));
+                new FeedsPanel.Hooks(this::pickOnMap, this::cancelPick, this::refreshOverlay, gpsd::statusText, gpsd::sync, this::keysChanged,
+                        this::followItem, this::cancelFollow, this::stopFollowing));
         ui.addComponent(new ComponentDescriptorBuilder(panel, "tak-feeds")
                 .setTooltipText("tak-feeds: live public data")
                 .setIcon(ICON_URL)
@@ -190,13 +195,63 @@ public class TakFeedsPlugin extends AAppPlugin {
         }
     }
 
+    /** Follow item pressed (event thread): wait for a click on an item, then keep the map and the feeds on it. */
+    private void followItem() {
+        FeedsPanel shown = panel;
+        MapFollower mapFollower = follower;
+        if (shown == null || mapFollower == null) {
+            return;
+        }
+        boolean armed = mapFollower.arm(() -> {
+            shown.setFollowPicking(false);
+            shown.setFollowing(true);
+            followChanged();
+        }, () -> shown.setFollowPicking(false));
+        if (armed) {
+            shown.setFollowPicking(true);
+        } else {
+            LOG.warn("tak-feeds: there is no map to pick on yet");
+        }
+    }
+
+    private void cancelFollow() {
+        MapFollower mapFollower = follower;
+        if (mapFollower != null) {
+            mapFollower.disarm();
+        }
+    }
+
+    private void stopFollowing() {
+        FeedsPanel shown = panel;
+        MapFollower mapFollower = follower;
+        if (shown == null || mapFollower == null) {
+            return;
+        }
+        mapFollower.stop();
+        shown.setFollowing(false);
+        followChanged();
+    }
+
+    /** The place the feeds look at has jumped: poll there now, and update the pin circle. */
+    private void followChanged() {
+        ScheduledExecutorService worker = scheduler;
+        FeedController running = controller;
+        if (worker != null && running != null) {
+            worker.execute(() -> {
+                running.pollNow();
+                refreshOverlay();
+            });
+        }
+    }
+
     /** Keeps the pin and radius circle on this client's own map in step with the settings (never sent anywhere). */
     private void refreshOverlay() {
         PinOverlay o = overlay;
         if (o == null) {
             return;
         }
-        if (settings.mode() == PositionMode.PINNED && settings.pin().isPresent()) {
+        boolean following = position != null && position.following();
+        if (!following && settings.mode() == PositionMode.PINNED && settings.pin().isPresent()) {
             o.show(new Area("pinned", settings.pinLat(), settings.pinLon(), settings.radiusKm()));
         } else {
             o.clear();
@@ -226,6 +281,14 @@ public class TakFeedsPlugin extends AAppPlugin {
         picker = null;
         if (mapPicker != null) {
             mapPicker.disarm();
+        }
+        MapFollower mapFollower = follower;
+        follower = null;
+        if (mapFollower != null) {
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                mapFollower.disarm();
+                mapFollower.stop();
+            });
         }
         PinOverlay o = overlay;
         overlay = null;

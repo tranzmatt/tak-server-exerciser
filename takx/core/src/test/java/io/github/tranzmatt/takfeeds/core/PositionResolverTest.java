@@ -213,4 +213,53 @@ class PositionResolverTest {
         settings.setPin(27.0, -82.0);
         assertEquals("pinned", broken.areas().get(0).name());
     }
+
+    private final AtomicReference<Optional<Follow.Target>> target = new AtomicReference<>(Optional.empty());
+    private final PositionResolver following = new PositionResolver(settings, () -> client.get(), () -> gpsd.get(),
+            messages::add, () -> target.get());
+
+    private void targetAt(double lat, double lon, long quietMinutes) {
+        target.set(Optional.of(new Follow.Target("N12345", new Fix(lat, lon), java.time.Duration.ofMinutes(quietMinutes))));
+    }
+
+    @Test
+    void aFollowedTargetBeatsEveryMode() {
+        settings.setPin(27.0, -82.0);
+        clientAt(28.0, -81.0);
+        gpsdAt(29.0, -80.0);
+        targetAt(30.0, -85.0, 0);
+        for (PositionMode mode : PositionMode.values()) {
+            settings.setMode(mode);
+            assertEquals(List.of(new Area("followed", 30.0, -85.0, 150.0)), following.areas(), mode.name());
+        }
+        assertEquals("Following N12345 30.00, -85.00 (150 km)", following.describe());
+    }
+
+    @Test
+    void theAreaMovesWithTheTargetButNotForJitter() {
+        targetAt(30.0, -85.0, 0);
+        following.areas();
+        targetAt(30.01, -85.0, 0); // 1 km, under 5% of 150 km
+        assertEquals(30.0, following.areas().get(0).lat());
+        targetAt(31.0, -85.0, 0);
+        assertEquals(31.0, following.areas().get(0).lat());
+    }
+
+    @Test
+    void stoppingGoesBackToTheChosenMode() {
+        clientAt(28.0, -81.0);
+        targetAt(30.0, -85.0, 0);
+        following.areas();
+        target.set(Optional.empty());
+        assertEquals(List.of(new Area("client", 28.0, -81.0, 150.0)), following.areas());
+        assertEquals(List.of("Following the picked item", "Using the client location"), messages);
+    }
+
+    @Test
+    void aQuietTargetSaysHowLongAgoItReported() {
+        targetAt(30.0, -85.0, 1);
+        assertEquals("Following N12345 30.00, -85.00 (150 km)", following.describe());
+        targetAt(30.0, -85.0, 7);
+        assertEquals("Following N12345 30.00, -85.00 (150 km): last report 7 min ago", following.describe());
+    }
 }

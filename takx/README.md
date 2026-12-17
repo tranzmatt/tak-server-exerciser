@@ -83,6 +83,13 @@ there is no toolbar button to find.)
   - If the chosen client or gpsd source has no fix, the pinned spot is used if there is one.
   - Typed values (coordinates, gpsd host and port, keys file) take effect when you press that section's **Apply**
     button (Enter in the field or leaving the field does the same). A field that is not valid turns red and nothing changes.
+- **Follow item**: press it, then click any item on the map that has a position (an aircraft, a ship, another user's
+  device, a marker; Esc or **Cancel follow** abandons it). the map moves to it each time it moves (between moves you can pan) and the feeds search
+  around it instead of the chosen position source. Your own position marker does not move. Each feed uses the new
+  place at its next poll (the *ais* subscription when the item has moved far enough), so for a fast aircraft the
+  weather alerts lag behind, and alerts from where it was stay until they expire. If the item stops reporting, its
+  last position is held and the panel says how long ago it was heard. **Stop following**, or choosing a position
+  any other way, ends it. It is not remembered after a restart.
 - **Radius**: how far around the position to look, 1 to 2000 km (default 150).
 - **Feeds**: tick the ones you want; each shows its state, how many events it has sent, and its last error.
 - **API keys**: the section lists TomTom, FIRMS and AISstream and says where each key was found: `custom`,
