@@ -20,6 +20,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntConsumer;
 import org.junit.jupiter.api.Test;
@@ -277,6 +278,31 @@ class AisFeedTest {
         };
         feed(c).session(ctx);
         assertEquals(1, link.sent.size());
+    }
+
+    @Test
+    void reSubscribesInBusyWaterWhereMessagesNeverPause() throws Exception {
+        FakeConnector c = new FakeConnector();
+        FakeLink link = c.add();
+        TestCtx ctx = new TestCtx();
+        AtomicLong nanos = new AtomicLong();
+        for (int i = 0; i < 10; i++) {
+            link.script.add(position(100 + i, 27.9, -82.4));
+        }
+        link.onReceive = n -> {
+            nanos.addAndGet(1_000_000_000L); // a message every second, never a quiet spell
+            if (n == 1) {
+                ctx.areas = List.of(new Area("t", HERE.lat() + 0.2, HERE.lon(), 60));
+            } else if (n == 10) {
+                ctx.stop.set(true);
+            }
+        };
+        AisFeed f = new AisFeed(c, OPTIONS, name -> Optional.of(KEY), nanos::get);
+        AtomicLong moves = new AtomicLong();
+        f.onMove(moves::incrementAndGet);
+        f.session(ctx);
+        assertEquals(1, moves.get(), "each move is reported");
+        assertEquals(2, link.sent.size(), "subscribed again around the new place, once");
     }
 
     @Test

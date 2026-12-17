@@ -17,6 +17,7 @@ import gov.takx.api.ui.ComponentPosition;
 import gov.takx.api.ui.IUISpaceManager;
 import gov.takx.platform.ui.ComponentDescriptorBuilder;
 import jakarta.inject.Inject;
+import io.github.tranzmatt.takfeeds.core.AisFeed;
 import io.github.tranzmatt.takfeeds.core.Area;
 import io.github.tranzmatt.takfeeds.core.AreaBook;
 import io.github.tranzmatt.takfeeds.core.ControllerOptions;
@@ -117,7 +118,11 @@ public class TakFeedsPlugin extends AAppPlugin {
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
         List<Feed> feeds = new ArrayList<>();
         for (String name : Feeds.names()) {
-            feeds.add(Feeds.create(name, http, FeedOptions.defaultsFor(name), keys));
+            Feed feed = Feeds.create(name, http, FeedOptions.defaultsFor(name), keys);
+            if (feed instanceof AisFeed ais) {
+                ais.onMove(() -> LOG.info("tak-feeds: AIS area moved, resubscribed"));
+            }
+            feeds.add(feed);
         }
         controller = new FeedController(feeds, position, Map.of(),
                 new ControllerOptions(settings.sendRate(), ControllerOptions.defaults().maxQueue()), Clock.systemUTC());

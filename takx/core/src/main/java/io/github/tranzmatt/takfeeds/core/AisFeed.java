@@ -51,6 +51,7 @@ public final class AisFeed implements StreamFeed {
     private final Map<Long, Double> lastSent = new HashMap<>();
     private final Map<Long, Double> lastHeard = new HashMap<>(); // every ship in the two maps above is in here
     private double lastPrune = Double.NEGATIVE_INFINITY;
+    private volatile Runnable onMove = () -> { };
 
     public AisFeed(WebSocketConnector connector, FeedOptions options, KeyLookup keys) {
         this(connector, options, keys, System::nanoTime);
@@ -61,6 +62,11 @@ public final class AisFeed implements StreamFeed {
         this.options = options;
         this.keys = keys;
         this.nanoClock = nanoClock;
+    }
+
+    /** Runs on the stream thread each time the subscription moves to a new place. */
+    public void onMove(Runnable listener) {
+        onMove = listener;
     }
 
     @Override
@@ -90,15 +96,24 @@ public final class AisFeed implements StreamFeed {
         try (WebSocketLink link = connector.open(URL, CONNECT_TIMEOUT)) {
             List<double[]> subscribed = subscribe(link, key, areas);
             ctx.connected();
+            long checked = nanoClock.getAsLong();
             while (!ctx.stopped()) {
-                String raw;
+                String raw = null;
                 try {
                     raw = link.receive(LISTEN);
                 } catch (TimeoutException quiet) {
+                    // nothing to handle, but the area may have moved
+                }
+                // Busy water may never be quiet, so the check also runs on the clock while messages keep coming.
+                if (raw == null || nanoClock.getAsLong() - checked >= LISTEN.toNanos()) {
+                    checked = nanoClock.getAsLong();
                     List<Area> now = ctx.areas();
                     if (!now.isEmpty() && moved(now, subscribed)) {
                         subscribed = subscribe(link, key, now);
+                        onMove.run();
                     }
+                }
+                if (raw == null) {
                     continue;
                 }
                 Object message;
