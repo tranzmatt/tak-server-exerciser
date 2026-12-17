@@ -240,9 +240,9 @@ scripts/   check_no_secrets.py: pre-commit and CI guard against committing keys 
 
 ## Roadmap
 
-An Android (ATAK) plugin and a TAKX (desktop) plugin that follow the contract in
-[docs/feeds.md](docs/feeds.md) are planned; inside a client they would take their position from the
-client's own location. Other feeds and ideas are listed at the end of that file.
+The TAKX (desktop) plugin in [takx/](../takx/README.md) follows the contract in
+[docs/feeds.md](docs/feeds.md). No Android (ATAK) plugin is planned for now: ATAK connected to the TAK
+Server already shows these feeds. Other feeds and ideas are listed at the end of that file.
 
 ## Security: keeping keys and certificates out of git
 
