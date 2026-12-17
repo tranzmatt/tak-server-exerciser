@@ -84,7 +84,7 @@ there is no toolbar button to find.)
   - Typed values (coordinates, gpsd host and port, keys file) take effect when you press that section's **Apply**
     button (Enter in the field or leaving the field does the same). A field that is not valid turns red and nothing changes.
 - **Follow item**: press it, then click any item on the map that has a position (an aircraft, a ship, another user's
-  device, a marker; Esc or **Cancel follow** abandons it). TAKX keeps the map centred on it and the feeds search
+  device, a marker; Esc or **Cancel follow** abandons it). the map moves to it each time it moves (between moves you can pan) and the feeds search
   around it instead of the chosen position source. Your own position marker does not move. Each feed uses the new
   place at its next poll (the *ais* subscription when the item has moved far enough), so for a fast aircraft the
   weather alerts lag behind, and alerts from where it was stay until they expire. If the item stops reporting, its

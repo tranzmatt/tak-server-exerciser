@@ -21,8 +21,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Waits for a click on a map item, then has TAKX keep the map on it and reports its position to {@link Follow}
- * once a second. All methods are for the event thread.
+ * Waits for a click on a map item, then once a second reports its position to {@link Follow} and moves the map to
+ * it if it has moved. TAKX's own "Center On" is deliberately not used: it could stay on after following ended and
+ * leave the map impossible to pan. All methods are for the event thread.
  */
 final class MapFollower {
     private static final Logger LOG = LoggerFactory.getLogger(MapFollower.class);
@@ -110,10 +111,7 @@ final class MapFollower {
     void stop() {
         sample.stop();
         follow.stop();
-        if (centred != null) {
-            centred.stopCenterOn();
-            centred = null;
-        }
+        centred = null;
         target = null;
     }
 
@@ -127,7 +125,7 @@ final class MapFollower {
         centred = armed;
         String name = item.getName();
         follow.start(name == null || name.isBlank() ? "item" : name, at.get(), item.getMostRecentCommunicationTime());
-        centred.startCenterOn(item);
+        centre();
         sample.start();
         return true;
     }
@@ -136,10 +134,15 @@ final class MapFollower {
         try {
             if (target != null) {
                 follow.update(position(target), target.getMostRecentCommunicationTime());
+                centre();
             }
         } catch (RuntimeException e) {
             LOG.debug("tak-feeds: could not read the followed item: {}", e.toString());
         }
+    }
+
+    private void centre() {
+        follow.takeMove().ifPresent(at -> centred.centerOn(new GeoPoint(at.lat(), at.lon()), false));
     }
 
     private static Optional<Fix> position(IMapObject item) {

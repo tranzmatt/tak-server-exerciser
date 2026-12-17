@@ -54,4 +54,19 @@ class FollowTest {
         follow.stop();
         assertEquals(Optional.empty(), follow.current());
     }
+
+    @Test
+    void handsOutEachNewPositionOnce() {
+        assertEquals(Optional.empty(), follow.takeMove());
+        follow.start("N12345", new Fix(28, -82), 0);
+        assertEquals(Optional.of(new Fix(28, -82)), follow.takeMove(), "the starting position");
+        follow.update(Optional.of(new Fix(28, -82)), 0);
+        assertEquals(Optional.empty(), follow.takeMove(), "not moved, so the map is left alone");
+        follow.update(Optional.of(new Fix(28.1, -82)), 0);
+        assertEquals(Optional.of(new Fix(28.1, -82)), follow.takeMove());
+        follow.stop();
+        assertEquals(Optional.empty(), follow.takeMove());
+        follow.start("N12345", new Fix(28.1, -82), 0);
+        assertEquals(Optional.of(new Fix(28.1, -82)), follow.takeMove(), "followed again");
+    }
 }
