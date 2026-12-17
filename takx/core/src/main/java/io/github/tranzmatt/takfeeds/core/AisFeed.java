@@ -21,6 +21,7 @@ import java.util.function.LongSupplier;
  */
 public final class AisFeed implements StreamFeed {
     public static final String KEY_NAME = "AISSTREAM_API_KEY";
+    private static final System.Logger LOG = System.getLogger("tak-feeds");
     private static final String URL = "wss://stream.aisstream.io/v0/stream";
     private static final List<String> POSITION_TYPES =
             List.of("PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport");
@@ -90,15 +91,24 @@ public final class AisFeed implements StreamFeed {
         try (WebSocketLink link = connector.open(URL, CONNECT_TIMEOUT)) {
             List<double[]> subscribed = subscribe(link, key, areas);
             ctx.connected();
+            long checked = nanoClock.getAsLong();
             while (!ctx.stopped()) {
-                String raw;
+                String raw = null;
                 try {
                     raw = link.receive(LISTEN);
                 } catch (TimeoutException quiet) {
+                    // nothing to handle, but the area may have moved
+                }
+                // Busy water may never be quiet, so the check also runs on the clock while messages keep coming.
+                if (raw == null || nanoClock.getAsLong() - checked >= LISTEN.toNanos()) {
+                    checked = nanoClock.getAsLong();
                     List<Area> now = ctx.areas();
                     if (!now.isEmpty() && moved(now, subscribed)) {
                         subscribed = subscribe(link, key, now);
+                        LOG.log(System.Logger.Level.INFO, "ais: area moved, resubscribed");
                     }
+                }
+                if (raw == null) {
                     continue;
                 }
                 Object message;

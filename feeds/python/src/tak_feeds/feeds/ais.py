@@ -88,14 +88,20 @@ class AisFeed(StreamFeed):
                 self._subscribe(ws, areas)
                 log.info("ais: connected, subscribed to %d box(es)", len(areas))
                 backoff, received = 2.0, 0
+                checked = time.monotonic()
                 while not ctx.stop.is_set():
                     try:
                         raw = ws.recv(timeout=2.0)
                     except TimeoutError:
+                        raw = None
+                    # Busy water may never be quiet, so the check also runs on the clock while messages keep coming.
+                    if raw is None or time.monotonic() - checked >= 2.0:
+                        checked = time.monotonic()
                         current = ctx.areas()
                         if current and self._moved(current):
                             self._subscribe(ws, current)
                             log.info("ais: area moved, resubscribed")
+                    if raw is None:
                         continue
                     msg = json.loads(raw)
                     if "error" in msg:
