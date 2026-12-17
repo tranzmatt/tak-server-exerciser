@@ -98,3 +98,54 @@ def _without_key(text):
 
 
 write_lines(GOLDEN / "ais.subscribe.txt", [_without_key(t) for t in ws.sent])
+
+
+# Weather feeds. Their output depends on the time of day, so they get a fixed one.
+# keep WEATHER_NOW in sync with the Java tests
+from datetime import datetime  # noqa: E402
+
+from tak_feeds.feeds.nws import NwsFeed  # noqa: E402
+
+WEATHER_NOW = datetime.fromisoformat("2026-12-14T23:00:00+00:00")
+
+
+class RoutedHttp(StubHttp):
+    """Answers by the first route whose key is part of the URL."""
+
+    def __init__(self, routes):
+        super().__init__(None)
+        self.routes = routes
+
+    def get_json(self, url, params=None):
+        self.payload = next(v for k, v in self.routes.items() if k in url)
+        return super().get_json(url, params)
+
+
+zones = json.loads((FIXTURES / "nws_zones.json").read_text(encoding="utf-8"))
+http = RoutedHttp({"alerts/active": zones["alerts"], **zones["zones"]})
+nws = NwsFeed(http, {})
+events_for = nws.events_for
+nws.events_for = lambda feature, area: events_for(feature, area, WEATHER_NOW)
+write_lines(GOLDEN / "nws.xml", [one_line(e.to_xml(NOW)) for e in nws.fetch([AREA])])
+write_lines(GOLDEN / "nws.requests.txt", http.requests)
+
+
+from tak_feeds.feeds.nws_obs import NwsObsFeed  # noqa: E402
+
+obs_fixture = json.loads((FIXTURES / "obs_stations.json").read_text(encoding="utf-8"))
+http = RoutedHttp({"/observations/latest": json.loads((FIXTURES / "obs.json").read_text(encoding="utf-8")),
+                   "/points/": obs_fixture["points"], "/gridpoints/": obs_fixture["stations"]})
+nws_obs = NwsObsFeed(http, {})
+to_event = nws_obs.to_event
+nws_obs.to_event = lambda sid, name, lat, lon, p: to_event(sid, name, lat, lon, p, WEATHER_NOW)
+write_lines(GOLDEN / "nws_obs.xml", [one_line(e.to_xml(NOW)) for e in nws_obs.fetch([AREA])])
+write_lines(GOLDEN / "nws_obs.requests.txt", http.requests)
+
+
+from tak_feeds.feeds.usgs import UsgsFeed  # noqa: E402
+
+usgs_fixture = json.loads((FIXTURES / "usgs.json").read_text(encoding="utf-8"))
+for name, area in (("usgs", Area("dc", 38.9, -77.0, 60)), ("usgs_ak", Area("ak", 58.4, -155.8, 100))):
+    http = StubHttp(usgs_fixture)
+    write_lines(GOLDEN / f"{name}.xml", [one_line(e.to_xml(NOW)) for e in UsgsFeed(http, {}).fetch([area])])
+    write_lines(GOLDEN / f"{name}.requests.txt", http.requests)

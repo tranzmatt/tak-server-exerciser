@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from ..cot import CotEvent
 from ..geo import (argb, destination, haversine_km, outer_rings, point_in_ring,
-                   ring_centroid, simplify_ring)
+                   ring_area, ring_centroid, simplify_ring)
 from .base import Area, Feed
 
 log = logging.getLogger(__name__)
@@ -36,6 +36,23 @@ def sample_points(area: Area, ring_points: int = 6) -> list[tuple[float, float]]
         for i in range(ring_points):
             pts.append(destination(area.lat, area.lon, i * 360 / ring_points, area.radius_km * 0.6))
     return pts
+
+
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _until(props: dict, now: datetime) -> str:
+    """'until Wed 7 PM' in the alert's own time zone: its end, else its expiry; empty if neither is ahead."""
+    for key in ("ends", "expires"):
+        try:
+            when = datetime.fromisoformat(props[key])
+            if when <= now:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        minutes = f":{when.minute:02d}" if when.minute else ""
+        return f"until {WEEKDAYS[when.weekday()]} {when.hour % 12 or 12}{minutes} {'PM' if when.hour >= 12 else 'AM'}"
+    return ""
 
 
 class NwsFeed(Feed):
@@ -88,44 +105,65 @@ class NwsFeed(Feed):
         return self._zones[url]
 
     def _rings_near(self, feature: dict, area: Area) -> list:
+        """Rings that reach into the area: every zone's largest piece first, then the rest, each nearest first.
+
+        Coastal zones have hundreds of island pieces, which would otherwise use up the shapes of an alert.
+        """
         props = feature.get("properties") or {}
-        rings = outer_rings(feature.get("geometry"))
-        if not rings:
-            for url in props.get("affectedZones") or []:
-                rings.extend(self._zone_rings(url))
-        near = []
-        for ring in rings:
-            if not ring:
-                continue
-            inside = point_in_ring(area.lat, area.lon, ring)
-            xs, ys = [c[0] for c in ring], [c[1] for c in ring]
-            if not inside and max(max(xs) - min(xs), max(ys) - min(ys)) < MIN_RING_SPAN_DEG:
-                continue  # skip island fragments: they clutter the map
-            close = inside or min(haversine_km(area.lat, area.lon, y, x) for x, y in ring[::3]) <= area.radius_km
-            if close:
-                clat, clon = ring_centroid(ring)
-                near.append((0.0 if inside else haversine_km(area.lat, area.lon, clat, clon), ring))
-        near.sort(key=lambda t: t[0])
-        return [r for _, r in near]
+        groups = [outer_rings(feature.get("geometry"))]
+        if not groups[0]:
+            groups = [self._zone_rings(url) for url in props.get("affectedZones") or []]
+        largest, others = [], []
+        for rings in groups:
+            near = []
+            for ring in rings:
+                if not ring:
+                    continue
+                inside = point_in_ring(area.lat, area.lon, ring)
+                xs, ys = [c[0] for c in ring], [c[1] for c in ring]
+                if not inside and max(max(xs) - min(xs), max(ys) - min(ys)) < MIN_RING_SPAN_DEG:
+                    continue  # skip island fragments: they clutter the map
+                close = inside or min(haversine_km(area.lat, area.lon, y, x) for x, y in ring[::3]) <= area.radius_km
+                if close:
+                    clat, clon = ring_centroid(ring)
+                    near.append((0.0 if inside else haversine_km(area.lat, area.lon, clat, clon), ring))
+            if near:
+                biggest = max(range(len(near)), key=lambda i: ring_area(near[i][1]))
+                largest.append(near.pop(biggest))
+                others.extend(near)
+        return [r for tier in (largest, others) for _, r in sorted(tier, key=lambda t: t[0])]
 
     # -- conversion ----------------------------------------------------------------
+    def _stale_for(self, props: dict, now: datetime) -> float:
+        """Seconds until the later of the message expiry and the event's end; the default if both have passed.
+
+        An active alert often carries an ``expires`` in the past while ``ends`` is still ahead.
+        """
+        left = []
+        for key in ("expires", "ends"):
+            try:
+                left.append((datetime.fromisoformat(props[key]) - now).total_seconds())
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not left or max(left) <= 0:
+            return self.stale_seconds
+        return min(max(max(left), 60.0), 86400.0)
+
     def events_for(self, feature: dict, area: Area, now: datetime | None = None) -> list[CotEvent]:
         props = feature.get("properties") or {}
         alert_id = props.get("id") or feature.get("id")
         if not alert_id:
             return []
         now = now or datetime.now(timezone.utc)
-        stale = self.stale_seconds
-        if props.get("expires"):
-            try:
-                stale = min(max((datetime.fromisoformat(props["expires"]) - now).total_seconds(), 60.0), 86400.0)
-            except ValueError:
-                pass
+        stale = self._stale_for(props, now)
         base = "exerciser-nws-" + hashlib.sha1(alert_id.encode()).hexdigest()[:16]
         event_name = props.get("event") or "Weather alert"
-        remarks = " | ".join(r for r in (
-            props.get("headline"), props.get("areaDesc"),
-            f"severity {props.get('severity', '?')}, urgency {props.get('urgency', '?')}") if r)
+        summary = f"severity {props.get('severity') or '?'}, urgency {props.get('urgency') or '?'}"
+        until = _until(props, now)
+        if until:
+            event_name = f"{event_name} {until}"
+            summary = f"{summary}, {until}"
+        remarks = "\n".join(r for r in (summary, props.get("headline"), props.get("areaDesc")) if r)
         rings = self._rings_near(feature, area)
         if rings:
             lat, lon = ring_centroid(rings[0])
@@ -137,9 +175,11 @@ class NwsFeed(Feed):
         if self.shapes:
             for i, ring in enumerate(rings[: self.max_shapes_per_alert]):
                 clat, clon = ring_centroid(ring)
+                outline = simplify_ring(ring, self.max_shape_points)
+                outline.append(outline[0])  # TAK fills a shape only if it ends where it starts
                 out.append(CotEvent(
                     uid=f"{base}-s{i}", type="u-d-f", lat=clat, lon=clon, how="h-e",
                     callsign=f"{event_name} (zone {i + 1})", remarks=remarks, stale_seconds=stale,
-                    shape=simplify_ring(ring, self.max_shape_points), stroke_color=stroke, fill_color=fill,
+                    shape=outline, stroke_color=stroke, fill_color=fill,
                 ))
         return out

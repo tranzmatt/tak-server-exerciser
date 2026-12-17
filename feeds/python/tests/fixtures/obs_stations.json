@@ -1,0 +1,6 @@
+{"points": {"properties": {"observationStations": "https://api.weather.gov/gridpoints/TBW/1,1/stations"}},
+ "stations": {"features": [
+  {"properties": {"stationIdentifier": "KNEAR", "name": "Near"}, "geometry": {"coordinates": [-82.5, 27.95]}},
+  {"properties": {"stationIdentifier": "KFAR", "name": "Far"}, "geometry": {"coordinates": [-100.0, 40.0]}},
+  {"properties": {"stationIdentifier": "KALSO", "name": "Also Near"}, "geometry": {"coordinates": [-82.46, 27.96]}}
+ ]}}

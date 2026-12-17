@@ -95,6 +95,7 @@ class NwsTests(unittest.TestCase):
         self.assertEqual(root.attrib["type"], "u-d-f")
         links = root.findall("detail/link")
         self.assertGreaterEqual(len(links), 3)
+        self.assertEqual(links[0].attrib["point"], links[-1].attrib["point"])   # open ring = unfilled line in TAKX
         lat, lon = map(float, links[0].attrib["point"].split(","))
         self.assertTrue(27 < lat < 29 and -83 < lon < -82)
         self.assertEqual(root.find("detail/strokeColor").attrib["value"], str(argb(255, 255, 140, 0)))
@@ -105,6 +106,33 @@ class NwsTests(unittest.TestCase):
         r["FLZ002"] = {"geometry": {"type": "Polygon", "coordinates": [square(27.9, -82.3, 0.001)]}}
         shapes = [e for e in REGISTRY["nws"](Router(r)).fetch([TAMPA]) if e.type == "u-d-f"]
         self.assertEqual(len(shapes), 1)
+
+    def test_each_zone_gets_its_largest_piece_before_any_small_one(self):
+        r = self.routes()
+        islands = [[square(27.95 + i * 0.01, -82.45, 0.02)] for i in range(7)]   # nearer than any other zone
+        r["FLZ001"] = {"geometry": {"type": "MultiPolygon",
+                                    "coordinates": islands + [[square(27.9, -82.1, 0.2)]]}}   # its mainland
+        r["FLZ003"] = {"geometry": {"type": "Polygon", "coordinates": [square(28.4, -82.45, 0.2)]}}
+        shapes = [e for e in REGISTRY["nws"](Router(r)).fetch([TAMPA]) if e.type == "u-d-f"]
+        first_three = sorted((round(e.lat, 1), round(e.lon, 2)) for e in shapes[:3])
+        self.assertEqual(first_three, [(27.9, -82.1), (28.3, -82.2), (28.4, -82.45)])
+        self.assertEqual(len(shapes), 6)                                         # islands fill what is left
+
+    def test_name_says_until_when_and_details_are_on_separate_lines(self):
+        feed = REGISTRY["nws"](Router({}))
+        now = datetime.fromisoformat("2026-12-14T18:00:00-05:00")
+
+        def marker(**props):
+            return feed.events_for(self.alert(affectedZones=[], **props), TAMPA, now)[0]
+
+        ev = marker(ends="2026-12-16T19:00:00-05:00")        # the event's end, in the alert's own time zone
+        self.assertEqual(ev.callsign, "Flood Watch until Wed 7 PM")
+        self.assertEqual(ev.remarks, "severity Severe, urgency Expected, until Wed 7 PM\nH\nA")
+        self.assertEqual(marker().callsign, "Flood Watch until Mon 7 PM")                  # no end: the expiry
+        self.assertEqual(marker(ends="2026-12-15T00:30:00-05:00").callsign, "Flood Watch until Tue 12:30 AM")
+        over = marker(expires="2026-12-14T12:00:00-05:00")                                # nothing ahead to say
+        self.assertEqual(over.callsign, "Flood Watch")
+        self.assertEqual(over.remarks, "severity Severe, urgency Expected\nH\nA")
 
     def test_own_geometry_and_no_shapes_option(self):
         poly = {"type": "Polygon", "coordinates": [square(27.95, -82.45, 0.3)]}
@@ -119,6 +147,21 @@ class NwsTests(unittest.TestCase):
         evs = feed.events_for(self.alert(affectedZones=[]), TAMPA, now)
         self.assertEqual(evs[0].stale_seconds, 3600)
         self.assertEqual((evs[0].lat, evs[0].lon), (TAMPA.lat, TAMPA.lon))
+
+    def test_stale_lasts_until_the_later_of_expiry_and_end(self):
+        feed = REGISTRY["nws"](Router({}))
+        now = datetime.fromisoformat("2026-12-14T18:00:00-05:00")
+
+        def stale(**times):
+            return feed.events_for(self.alert(affectedZones=[], **times), TAMPA, now)[0].stale_seconds
+
+        past, soon, later = "2026-12-14T12:00:00-05:00", "2026-12-14T19:00:00-05:00", "2026-12-14T20:00:00-05:00"
+        self.assertEqual(stale(expires=past, ends=later), 7200)   # message expired, event still running
+        self.assertEqual(stale(expires=later, ends=soon), 7200)
+        self.assertEqual(stale(expires=None, ends=soon), 3600)
+        self.assertEqual(stale(expires="not a date", ends=soon), 3600)
+        self.assertEqual(stale(expires=past, ends=None), 1800)    # both passed but still active: the feed default
+        self.assertEqual(stale(expires=past, ends=past), 1800)
 
     def test_all_queries_failing_raises(self):
         feed = REGISTRY["nws"](Router({"alerts/active": RuntimeError("offline")}))

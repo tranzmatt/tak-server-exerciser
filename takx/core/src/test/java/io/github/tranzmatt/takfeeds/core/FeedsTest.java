@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class FeedsTest {
     @Test
     void namesListsTheImplementedFeeds() {
-        assertEquals(List.of("adsb", "eonet", "traffic", "firms", "ais"), Feeds.names());
+        assertEquals(List.of("adsb", "usgs", "nws", "nws_obs", "eonet", "traffic", "firms", "ais"), Feeds.names());
     }
 
     @Test
@@ -21,6 +21,9 @@ class FeedsTest {
         assertEquals(new FeedOptions(Duration.ofSeconds(300), 900, 500), FeedOptions.defaultsFor("traffic"));
         assertEquals(new FeedOptions(Duration.ofSeconds(1800), 10800, 500), FeedOptions.defaultsFor("firms"));
         assertEquals(new FeedOptions(Duration.ofSeconds(60), 900, 500), FeedOptions.defaultsFor("ais"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(300), 1800, 500), FeedOptions.defaultsFor("nws"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(600), 3600, 500), FeedOptions.defaultsFor("nws_obs"));
+        assertEquals(new FeedOptions(Duration.ofSeconds(300), 3600, 500), FeedOptions.defaultsFor("usgs"));
         assertThrows(IllegalArgumentException.class, () -> FeedOptions.defaultsFor("nope"));
     }
 
@@ -79,6 +82,8 @@ class FeedsTest {
         assertEquals("AISSTREAM_API_KEY", Feeds.requiredKey("ais"));
         assertEquals(null, Feeds.requiredKey("adsb"));
         assertEquals(null, Feeds.requiredKey("eonet"));
+        assertEquals(null, Feeds.requiredKey("nws"));
+        assertInstanceOf(NwsFeed.class, Feeds.create("nws", (url, params) -> "{}", FeedOptions.defaultsFor("nws")));
         assertThrows(IllegalArgumentException.class, () -> Feeds.requiredKey("nope"));
     }
 

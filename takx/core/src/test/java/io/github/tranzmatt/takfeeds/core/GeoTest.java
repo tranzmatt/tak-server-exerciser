@@ -74,4 +74,30 @@ class GeoTest {
         assertEquals(Geo.distanceKm(27.9, -82.4, 28.5, -81.4), Geo.distanceKm(28.5, -81.4, 27.9, -82.4), 1e-9, "symmetric");
         assertEquals(20015.09, Geo.distanceKm(0, 0, 0, 180), 0.5, "half way round the world");
     }
+
+    @Test
+    void destinationGoesTheGivenDistance() {
+        double[] north = Geo.destination(0, 0, 0, 111.195);
+        assertEquals(1.0, north[0], 0.001);
+        assertEquals(0.0, north[1], 0.001);
+    }
+
+    @Test
+    void simplifyRingThinsToTheLimitAndDropsTheClosingPoint() {
+        java.util.List<double[]> ring = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            ring.add(new double[] {i, i});
+        }
+        ring.add(new double[] {0, 0});
+        assertEquals(40, Geo.simplifyRing(ring, 40).size());
+        assertEquals(100, Geo.simplifyRing(ring, 200).size());
+    }
+
+    @Test
+    void pointInRingTellsInsideFromOutside() {
+        java.util.List<double[]> square = java.util.List.of(
+                new double[] {0, 0}, new double[] {2, 0}, new double[] {2, 2}, new double[] {0, 2});
+        assertEquals(true, Geo.pointInRing(1, 1, square));
+        assertEquals(false, Geo.pointInRing(3, 1, square));
+    }
 }

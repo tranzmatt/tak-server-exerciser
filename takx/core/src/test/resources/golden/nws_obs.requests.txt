@@ -1,0 +1,4 @@
+https://api.weather.gov/points/27.9506,-82.4572
+https://api.weather.gov/gridpoints/TBW/1,1/stations?limit=50
+https://api.weather.gov/stations/KALSO/observations/latest
+https://api.weather.gov/stations/KNEAR/observations/latest

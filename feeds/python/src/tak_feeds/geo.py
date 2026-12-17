@@ -39,6 +39,11 @@ def ring_centroid(ring: list[list[float]]) -> tuple[float, float]:
     return lat, lon
 
 
+def ring_area(ring: list[list[float]]) -> float:
+    """Planar area of a ring in square degrees, for comparing pieces that lie close together."""
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))) / 2
+
+
 def geometry_center(geom: dict | None) -> tuple[float, float] | None:
     """Representative (lat, lon) for a GeoJSON Point, Polygon or MultiPolygon, else None."""
     if not geom:
