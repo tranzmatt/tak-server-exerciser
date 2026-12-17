@@ -58,7 +58,8 @@ first is a good habit: `cp /opt/tak/UserAuthenticationFile.xml{,.bak}`.
 ## 3. Copy the certificate to the machine running tak-feeds
 
 You only need two files: the client certificate and the server's CA (so `tak-feeds` can check it is
-talking to the right server). Both are in `/opt/tak/certs/files/`.
+talking to the right server). Both are in `/opt/tak/certs/files/`. Run these in `feeds/python/` (Docker: in
+`feeds/config/`), next to your `config.toml`, because paths in it are relative to that file.
 
 ```bash
 mkdir -p certs
