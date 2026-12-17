@@ -2,6 +2,8 @@ package io.github.tranzmatt.takfeeds.core;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -23,7 +25,12 @@ import org.xml.sax.helpers.DefaultHandler;
 
 /** The filled areas tak-feeds put on the map, here or from another client, so that a point can be explained. Safe to use from any thread. */
 public final class AreaBook {
+    static final int MAX_SHAPES = 2000;
+    static final int MAX_TEXT = 1000;
     private static final int MAX_DESCRIBED = 3;
+    private static final int MAX_POINTS = 200; // the feeds send 41
+    private static final int MAX_XML = 100_000; // not worth parsing; ours are a few thousand characters
+    private static final Duration LONGEST = Duration.ofDays(1); // no feed asks for longer
     private static final String OWN_UIDS = "exerciser-";
     private static final Pattern ZONE_NUMBER = Pattern.compile(" \\(zone \\d+\\)$");
 
@@ -31,9 +38,15 @@ public final class AreaBook {
 
     private final Map<String, Shape> shapes = new LinkedHashMap<>();
 
+    private final Clock clock;
+
+    public AreaBook(Clock clock) {
+        this.clock = clock;
+    }
+
     /** Remembers {@code xml} if it is a filled tak-feeds area; anything else is ignored. */
     public void note(String xml) {
-        if (!xml.contains("u-d-f")) {
+        if (xml.length() > MAX_XML || !xml.contains("u-d-f")) {
             return; // most events are points; do not parse them
         }
         try {
@@ -43,6 +56,9 @@ public final class AreaBook {
             }
             List<double[]> ring = new ArrayList<>();
             NodeList links = event.getElementsByTagName("link");
+            if (links.getLength() > MAX_POINTS) {
+                return;
+            }
             for (int i = 0; i < links.getLength(); i++) {
                 String[] at = ((Element) links.item(i)).getAttribute("point").split(",");
                 ring.add(new double[] {Double.parseDouble(at[1]), Double.parseDouble(at[0])}); // "lat,lon" here, {lon, lat} in a ring
@@ -57,19 +73,37 @@ public final class AreaBook {
             NodeList remarks = event.getElementsByTagName("remarks");
             String text = ZONE_NUMBER.matcher(name).replaceFirst("")
                     + (remarks.getLength() == 0 ? "" : "\n" + remarks.item(0).getTextContent());
-            Shape shape = new Shape(ring, text, Instant.parse(event.getAttribute("stale")));
-            synchronized (this) {
-                shapes.put(event.getAttribute("uid"), shape);
+            if (text.length() > MAX_TEXT) {
+                text = text.substring(0, MAX_TEXT) + "…";
             }
+            Instant now = clock.instant();
+            Instant stale = Instant.parse(event.getAttribute("stale"));
+            Instant latest = now.plus(LONGEST);
+            keep(event.getAttribute("uid"), new Shape(ring, text, stale.isAfter(latest) ? latest : stale), now);
         } catch (IOException | SAXException | ParserConfigurationException | IllegalArgumentException
                 | ArrayIndexOutOfBoundsException | DateTimeParseException e) {
             // not an event we can read, so there is nothing to explain
         }
     }
 
+    private synchronized void keep(String uid, Shape shape, Instant now) {
+        shapes.remove(uid); // so that one sent again counts as new
+        shapes.put(uid, shape);
+        dropStale(now);
+        var oldest = shapes.values().iterator();
+        while (shapes.size() > MAX_SHAPES) {
+            oldest.next();
+            oldest.remove();
+        }
+    }
+
+    private void dropStale(Instant now) {
+        shapes.values().removeIf(s -> !s.stale().isAfter(now));
+    }
+
     /** The name and text of each area covering the point, or empty if none does. */
     public synchronized Optional<String> describe(double lat, double lon, Instant now) {
-        shapes.values().removeIf(s -> !s.stale().isAfter(now));
+        dropStale(now);
         Set<String> found = new LinkedHashSet<>(); // the zones of one alert say the same thing
         for (Shape s : shapes.values()) {
             if (Geo.pointInRing(lat, lon, s.ring())) {

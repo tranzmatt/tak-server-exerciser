@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class AreaBookTest {
     private static final Instant NOW = Instant.parse("2026-12-16T12:00:00Z");
 
-    private final AreaBook book = new AreaBook();
+    private final AreaBook book = new AreaBook(java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC));
 
     /** A closed square of side 2 degrees centred on (lat, lon). */
     private static List<double[]> square(double lat, double lon) {
@@ -87,5 +87,53 @@ class AreaBookTest {
     void leavesOtherPeoplesShapesAlone() {
         book.note(shape("x", "Mine", "r", square(30, -82)).replace("exerciser-x", "someone-elses-drawing"));
         assertEquals(0, book.size());
+    }
+
+    @Test
+    void holdsNothingForMoreThanADay() {
+        book.note(shape("a-s0", "Forever", "r", square(30, -82)).replaceAll("stale=\"[^\"]*\"", "stale=\"9999-01-01T00:00:00Z\""));
+        assertEquals(Optional.of("Forever\nr"), book.describe(30, -82, NOW.plusSeconds(86399)));
+        assertEquals(Optional.empty(), book.describe(30, -82, NOW.plusSeconds(86400)));
+    }
+
+    @Test
+    void forgetsStaleShapesWithoutBeingAsked() {
+        book.note(shape("a-s0", "Old", "r", square(30, -82)).replaceAll("stale=\"[^\"]*\"", "stale=\"2026-12-16T11:00:00Z\""));
+        book.note(shape("b-s0", "New", "r", square(30, -82)));
+        assertEquals(1, book.size());
+    }
+
+    @Test
+    void keepsOnlyTheNewestShapesWhenFlooded() {
+        book.note(shape("first", "First", "r", square(10, 10)));
+        book.note(shape("kept", "Kept", "r", square(20, 20)));
+        for (int i = 0; i < AreaBook.MAX_SHAPES - 2; i++) {
+            book.note(shape("n" + i, "N", "r", square(30, -82)));
+        }
+        book.note(shape("kept", "Kept", "r", square(20, 20))); // sent again, so it is new again
+        book.note(shape("more1", "N", "r", square(30, -82)));
+        book.note(shape("more2", "N", "r", square(30, -82)));
+        assertEquals(AreaBook.MAX_SHAPES, book.size());
+        assertEquals(Optional.empty(), book.describe(10, 10, NOW));
+        assertEquals(Optional.of("Kept\nr"), book.describe(20, 20, NOW));
+    }
+
+    @Test
+    void refusesAnOutlineWithFarMorePointsThanTheFeedsSend() {
+        List<double[]> ring = new java.util.ArrayList<>(square(30, -82).subList(0, 4));
+        for (int i = 0; i < 300; i++) {
+            ring.add(new double[] {-83, 31});
+        }
+        ring.add(ring.get(0));
+        book.note(shape("big", "Big", "r", ring));
+        assertEquals(0, book.size());
+    }
+
+    @Test
+    void cutsVeryLongTextShort() {
+        book.note(shape("a-s0", "Wordy", "x".repeat(5000), square(30, -82)));
+        String told = book.describe(30, -82, NOW).orElseThrow();
+        assertEquals(AreaBook.MAX_TEXT + 1, told.length());
+        assertEquals('…', told.charAt(told.length() - 1));
     }
 }

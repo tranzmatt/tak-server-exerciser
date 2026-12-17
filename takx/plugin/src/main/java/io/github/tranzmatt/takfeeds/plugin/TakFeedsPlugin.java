@@ -108,7 +108,7 @@ public class TakFeedsPlugin extends AAppPlugin {
         }
         gpsd = new GpsdFollower(settings, Clock.systemUTC());
         position = new PositionResolver(settings, new ClientLocationSource(location), gpsd, msg -> LOG.info("tak-feeds: {}", msg));
-        AreaBook areas = new AreaBook();
+        AreaBook areas = new AreaBook(Clock.systemUTC());
         localSink = new LocalMapSink(receiver, areas);
         serverSink = new ServerSink(commo, servers);
         HttpSource http = new JdkHttpSource(Duration.ofSeconds(20), Feeds.USER_AGENT);
