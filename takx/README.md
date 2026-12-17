@@ -258,7 +258,10 @@ Checked live with the real AISstream key in the environment, a gpsd position in 
 - Found live: of the CoT ship types, only `a-n-S-X-M` (and `a-f-S-X-M`) draw as a ship in TAKX-CIV. `a-n-S-X` and `a-n-S-C-M` draw as plain blocks. Every ship is therefore sent as `a-n-S-X-M`, with the kind of ship (tug, cargo, ...) in the remarks.
 - Found live: ships and aircraft are both pink in TAKX-CIV. Affiliation only changes the shape of the frame, and a `<color>` tag in the detail is ignored. Only a team `<__group>` colours a marker, and then it draws as a plain dot without the ship icon, so ships are left pink with the boat icon.
 
-Not checked: the Windows reader for ships; the stale expiry of ship markers; the ship count over a long run (per-ship memory is not trimmed); ATAK on Android.
+Not checked: the Windows reader for ships; the stale expiry of ship markers; the ship count over a long run (per-ship memory is not trimmed).
+
+Checked later (2026-12-17): ATAK on Android, connected to the same TAK Server, shows the markers, draws alert areas
+filled, and lets you read the alert text. It needs no plugin.
 
 ## Acceptance (slice 5: weather feeds, TAKX-CIV 5.8.0, tested 2026-12-16)
 
