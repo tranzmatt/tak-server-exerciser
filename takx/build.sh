@@ -18,7 +18,8 @@ fetch_junit() {
   [ -f "$JUNIT" ] && return
   mkdir -p "$CACHE"
   echo "downloading JUnit $JUNIT_VER launcher..." >&2
-  curl -fsSL -o "$JUNIT.part" \
+  # Maven Central sometimes answers CI runners with 429; --retry waits (honouring Retry-After) and tries again.
+  curl -fsSL --retry 5 --retry-max-time 120 -o "$JUNIT.part" \
     "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/$JUNIT_VER/junit-platform-console-standalone-$JUNIT_VER.jar"
   mv "$JUNIT.part" "$JUNIT"
 }
