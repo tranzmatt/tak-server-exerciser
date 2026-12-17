@@ -8,26 +8,58 @@ alerts** and **current conditions** (US National Weather Service) and **natural 
 storms, volcanoes). Three need a free key: **traffic** (TomTom: crashes, closures, jams,
 roadworks), **firms** (NASA FIRMS satellite fire hotspots) and **ais** (live ships from aisstream.io). Design: [`docs/superpowers/specs/2026-12-14-takx-plugin-design.md`](../docs/superpowers/specs/2026-12-14-takx-plugin-design.md).
 
-## Requirements
+## What you need
 
-- TAKX-CIV 5.8.0 (Java 17) to run it. Written to also work on 5.9.0 (Java 25), which has not been released and
-  has not been tried.
-- JDK 17 or newer and `curl` to build. Nothing else is downloaded except the JUnit test runner, once, into `takx/.cache`.
+- **TAKX-CIV 5.8.0** (from [tak.gov](https://tak.gov), free account), installed and started at least once.
+  5.9.0 has not been tried.
+- **A Linux machine to build on**, with a **JDK 17 or newer** (TAKX's own bundled Java has no compiler), `git`,
+  `curl` and `unzip`. On Debian or Ubuntu: `sudo apt install openjdk-17-jdk git curl unzip`.
+- To build the plugin, that machine also needs a TAKX install to compile against.
 
 ## Build and install
 
+```bash
+git clone https://github.com/tranzmatt/tak-server-exerciser.git
+cd tak-server-exerciser/takx
+./build.sh jar                                  # builds against /opt/TAKX-CIV
+# TAKX somewhere else:  ./build.sh jar --platform /path/to/TAKX
 ```
-./build.sh test                              # core + panel tests (needs no TAKX)
-./build.sh jar                               # build/plugin.tak-feeds-0.1.0.jar, built against /opt/TAKX-CIV
-./build.sh jar --platform /path/to/TAKX      # build against another TAKX install
+
+The result is `build/plugin.tak-feeds-0.1.0.jar`. Then:
+
+1. Close TAKX.
+2. Copy the jar into the `plugins` folder inside the TAKX install, for example
+   `cp build/plugin.tak-feeds-0.1.0.jar /opt/TAKX-CIV/plugins/` (put `sudo` in front if you get *permission denied*).
+3. Start TAKX. Plugins are only loaded at startup.
+4. Open the panel from the top menu bar: **Plugins → tak-feeds**. It docks on the right. It does not open by
+   itself, and there is no toolbar button.
+
+**TAKX on Windows:** build the jar on Linux, copy it into the `plugins` folder of the Windows TAKX install, and
+restart TAKX. The same jar works on both. `build.sh` does not run on Windows.
+
+**First run:** press **Start**. Aircraft, earthquakes, weather and natural events need no key and are already
+ticked. The data is fetched around this client's location; if TAKX has none, choose *Pinned spot* under
+**Position** and press **Pick on map**. A TAK Server is optional: with one connected in TAKX, the same data is
+sent to your other clients.
+
+**Updating:** `git pull`, `./build.sh jar`, then repeat steps 1 to 3. **Removing:** delete the jar from `plugins`;
+your saved choices are in `~/.tak-feeds`.
+
+| Problem | What to check |
+|---|---|
+| No **tak-feeds** under **Plugins** | The jar is not in the `plugins` folder of the TAKX you are running, or TAKX was not restarted. Look for `tak-feeds started` in `<TAKX>/takx.log`. |
+| `ls: cannot access '.../load/platform-*.jar'` when building | `--platform` does not point at a TAKX install folder. |
+| `javac: command not found` | Install a JDK, not just a Java runtime. |
+| Nothing on the map after **Start** | The feed's row shows its state and last error. Also check the radius and position. |
+
+### For developers
+
+```bash
+./build.sh test                              # core + panel tests (needs no TAKX; downloads JUnit once into .cache)
 ./check-api.sh [--platform DIR]              # do the TAKX methods the adapter calls still exist?
 ./build.sh run-dev -- --lat 27.9506 --lon -82.4572 --radius-km 60 --feeds adsb,eonet --seconds 20
                                              # poll the feeds from the command line and print the CoT, no TAKX
 ```
-
-Copy the jar into `<TAKX>/plugins/` and **restart TAKX**; plugins are only loaded at startup. Then open the
-panel from the top menu bar: **Plugins → tak-feeds**. It docks on the right. (It does not open by itself, and
-there is no toolbar button to find.)
 
 ## Using the panel
 
@@ -84,7 +116,7 @@ there is no toolbar button to find.)
   - Typed values (coordinates, gpsd host and port, keys file) take effect when you press that section's **Apply**
     button (Enter in the field or leaving the field does the same). A field that is not valid turns red and nothing changes.
 - **Follow item**: press it, then click any item on the map that has a position (an aircraft, a ship, another user's
-  device, a marker; Esc or **Cancel follow** abandons it). the map moves to it each time it moves (between moves you can pan) and the feeds search
+  device, a marker; Esc or **Cancel follow** abandons it). The map moves to it each time it moves (between moves you can pan) and the feeds search
   around it instead of the chosen position source. Your own position marker does not move. Each feed uses the new
   place at its next poll (the *ais* subscription when the item has moved far enough), so for a fast aircraft the
   weather alerts lag behind, and alerts from where it was stay until they expire. If the item stops reporting, its

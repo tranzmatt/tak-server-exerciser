@@ -4,10 +4,24 @@ Exercise a TAK Server and the clients connected to it (ATAK, WinTAK, iTAK, TAKXâ
 by filling the map with live and simulated activity around a location, sent as
 Cursor on Target (CoT) events.
 
-> **Also in this repo:** [`feeds/`](feeds/README.md) is `tak-feeds`, a separate stdlib-only tool that
-> sends live public data (aircraft, ships, weather alert zones, traffic, earthquakes, fire hotspots,
-> natural events) and ships as a Docker image that can follow a gpsd GPS. It does not use PyTAK and
-> its command is `tak-feeds`, so it installs alongside `tak-exerciser`.
+## Start here
+
+The repo holds three tools. Pick one; they do not depend on each other.
+
+| You want | Use | Needs | Instructions |
+|---|---|---|---|
+| Live public data (aircraft, ships, weather alerts, traffic, quakes, fires) **on your TAKX map**, with a panel to control it | the **tak-feeds TAKX plugin** | TAKX-CIV 5.8.0 and a JDK to build it | [takx/README.md](takx/README.md) |
+| The same live data **sent to a TAK Server** by a script or Docker container, so every client sees it | **tak-feeds** (Python) | Python 3.11+ or Docker, and a client certificate | [feeds/README.md](feeds/README.md) |
+| **Simulated** vehicles, plus your own ADS-B receiver, TomTom traffic and transit, sent to a TAK Server | **tak-exerciser** (Python) | Python 3.9+ | [this page](#install-tak-exerciser) |
+
+All three start from the same clone:
+
+```bash
+git clone https://github.com/tranzmatt/tak-server-exerciser.git
+cd tak-server-exerciser
+```
+
+The rest of this page is about `tak-exerciser`.
 
 The main command is `tak-exerciser`. It runs as a single service next to the
 TAK Server, so every connected client sees the same data with nothing to
@@ -35,15 +49,14 @@ The connection uses [PyTAK](https://github.com/snstac/pytak): TCP, TLS with
 client certificates or username/password enrollment, TAK data packages, and
 automatic reconnects.
 
-## Install
+## Install tak-exerciser
 
-Python 3.9 or later.
+Python 3.9 or later. From the repo folder (on Debian or Ubuntu, `sudo apt install python3-venv` first if `venv` fails):
 
 ```bash
-git clone https://github.com/tranzmatt/tak-server-exerciser.git
-cd tak-server-exerciser
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
+tak-traffic-sim --dry-run --mix car:2 --duration 5    # check: prints CoT, sends nothing
 ```
 
 ## tak-exerciser quick start

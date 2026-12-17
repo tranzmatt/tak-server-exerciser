@@ -46,25 +46,43 @@ of the CoT each feed produces (types, UIDs, timing) are in [docs/feeds.md](docs/
 
 ## Quick start (Python)
 
-Requires Python 3.11+ and, for `.p12` client certificates, the `openssl` command.
+You need `git`, Python 3.11 or later and, for `.p12` client certificates, the `openssl` command. On Debian or
+Ubuntu: `sudo apt install git python3-venv openssl`.
+
+**1. Install it and see the data.** No server, certificate or key is needed for this:
 
 ```bash
-cd python
+git clone https://github.com/tranzmatt/tak-server-exerciser.git
+cd tak-server-exerciser/feeds/python
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
 
-cp config.example.toml config.toml          # edit: server, certificate, area or gpsd
-tak-feeds doctor -c config.toml --probe     # check everything, send nothing
+cp config.example.toml config.toml              # then set [location] to where you are
 tak-feeds run -c config.toml --dry-run --once   # print the CoT instead of sending it
-tak-feeds run -c config.toml                # send to the server (Ctrl-C to stop)
 ```
+
+**2. Connect it to your TAK Server.** Get a client certificate ([docs/certificates.md](docs/certificates.md)),
+put it and the server's CA in `feeds/python/certs/`, and set `[server]` in `config.toml`:
+
+```bash
+export TAK_P12_PASSWORD='...'              # the certificate's password
+tak-feeds doctor -c config.toml --probe    # check everything, send nothing
+tak-feeds run -c config.toml               # send to the server (Ctrl-C to stop)
+```
+
+Until `[server]` is filled in, `doctor` reports the example address as `UNREACHABLE`. In a new terminal, run
+`. .venv/bin/activate` again before using `tak-feeds`.
 
 ## Quick start (Docker)
 
+You need `git`, Docker with Compose, and a client certificate ([docs/certificates.md](docs/certificates.md)).
+
 ```bash
+git clone https://github.com/tranzmatt/tak-server-exerciser.git
+cd tak-server-exerciser/feeds
 mkdir -p config/certs
 cp docker/config.example.toml config/config.toml       # edit it
-cp client.p12 root-ca.pem config/certs/                # your client certificate and CA
+cp client.p12 root-ca.pem config/certs/                # your certificate and CA, under these names
 
 export PUID=$(id -u) PGID=$(id -g)      # lets the container read your 0600 certificate
 export TAK_P12_PASSWORD='...'           # certificate password
