@@ -259,6 +259,21 @@ Checked live with the real AISstream key in the environment, a gpsd position in 
 
 Not checked: the Windows reader for ships; the stale expiry of ship markers; the ship count over a long run (per-ship memory is not trimmed); ATAK on Android.
 
+## Acceptance (slice 5: weather feeds, TAKX-CIV 5.8.0, tested 2026-12-16)
+
+Checked on a Linux TAKX running the feeds, with a TAKX on Windows reading through the TAK Server.
+
+- *nws_obs*: station markers labelled with temperature and wind.
+- *nws*: alert markers, and alert zones drawn as filled areas.
+- Resting the pointer inside a filled area shows the alert, on Linux and on Windows (which ran no feeds).
+- *usgs*: with the spot pinned in Alaska, an earthquake marker on both clients.
+
+Found during testing and fixed: alerts vanished after a minute when their expiry time had already passed; areas were
+drawn unfilled; small islands used up an alert's six shapes; alert text was hard to read; a filled area did not react
+to the pointer. Areas that TAKX had saved as unfilled lines stay lines until they are deleted from the map.
+
+Not checked: **Stop** during the first *nws* load.
+
 ## Known limits
 
 - An alert that is cancelled or replaced early stays on the map until the time it was first due to end.
