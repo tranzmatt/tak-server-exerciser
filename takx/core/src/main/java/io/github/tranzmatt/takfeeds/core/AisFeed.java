@@ -21,7 +21,6 @@ import java.util.function.LongSupplier;
  */
 public final class AisFeed implements StreamFeed {
     public static final String KEY_NAME = "AISSTREAM_API_KEY";
-    private static final System.Logger LOG = System.getLogger("tak-feeds");
     private static final String URL = "wss://stream.aisstream.io/v0/stream";
     private static final List<String> POSITION_TYPES =
             List.of("PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport");
@@ -52,6 +51,7 @@ public final class AisFeed implements StreamFeed {
     private final Map<Long, Double> lastSent = new HashMap<>();
     private final Map<Long, Double> lastHeard = new HashMap<>(); // every ship in the two maps above is in here
     private double lastPrune = Double.NEGATIVE_INFINITY;
+    private volatile Runnable onMove = () -> { };
 
     public AisFeed(WebSocketConnector connector, FeedOptions options, KeyLookup keys) {
         this(connector, options, keys, System::nanoTime);
@@ -62,6 +62,11 @@ public final class AisFeed implements StreamFeed {
         this.options = options;
         this.keys = keys;
         this.nanoClock = nanoClock;
+    }
+
+    /** Runs on the stream thread each time the subscription moves to a new place. */
+    public void onMove(Runnable listener) {
+        onMove = listener;
     }
 
     @Override
@@ -105,7 +110,7 @@ public final class AisFeed implements StreamFeed {
                     List<Area> now = ctx.areas();
                     if (!now.isEmpty() && moved(now, subscribed)) {
                         subscribed = subscribe(link, key, now);
-                        LOG.log(System.Logger.Level.INFO, "ais: area moved, resubscribed");
+                        onMove.run();
                     }
                 }
                 if (raw == null) {

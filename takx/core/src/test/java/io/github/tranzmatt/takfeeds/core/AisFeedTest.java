@@ -297,7 +297,11 @@ class AisFeedTest {
                 ctx.stop.set(true);
             }
         };
-        new AisFeed(c, OPTIONS, name -> Optional.of(KEY), nanos::get).session(ctx);
+        AisFeed f = new AisFeed(c, OPTIONS, name -> Optional.of(KEY), nanos::get);
+        AtomicLong moves = new AtomicLong();
+        f.onMove(moves::incrementAndGet);
+        f.session(ctx);
+        assertEquals(1, moves.get(), "each move is reported");
         assertEquals(2, link.sent.size(), "subscribed again around the new place, once");
     }
 
