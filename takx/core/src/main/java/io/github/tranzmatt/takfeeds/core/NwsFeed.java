@@ -124,7 +124,43 @@ public final class NwsFeed implements Feed {
         if (!answered && failure != null) {
             throw failure;
         }
+        if (answered) {
+            addOutlined(areas, alerts);
+        }
         return alerts;
+    }
+
+    /**
+     * A flood or storm warning can be drawn narrowly enough to fall between the sample points. Those carry their own
+     * outline, so they are picked out of the national list by it. If that list cannot be had, the points stand.
+     */
+    private void addOutlined(List<Area> areas, Map<String, Alert> alerts) throws IOException {
+        Feeds.checkStopped();
+        Object features;
+        try {
+            features = Feeds.getObject(http, URL, Map.of("status", "actual")).get("features");
+        } catch (RateLimitedException e) {
+            throw e;
+        } catch (IOException e) {
+            return;
+        }
+        if (!(features instanceof List<?> list)) {
+            return;
+        }
+        for (Object o : list) {
+            Map<String, Object> feature = Feeds.asMap(o);
+            String id = feature == null ? null : alertId(feature);
+            if (id == null || alerts.containsKey(id)) {
+                continue;
+            }
+            List<List<double[]>> outline = Geo.outerRings(Feeds.asMap(feature.get("geometry")));
+            for (Area area : areas) {
+                if (!near(outline, area).isEmpty()) {
+                    alerts.put(id, new Alert(feature, area));
+                    break;
+                }
+            }
+        }
     }
 
     private static List<double[]> samplePoints(Area area) {

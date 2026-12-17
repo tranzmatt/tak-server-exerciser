@@ -1,5 +1,6 @@
 package io.github.tranzmatt.takfeeds.core;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -9,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.zip.GZIPInputStream;
 
 /** {@link HttpSource} backed by the JDK's built-in HTTP client, so the plugin needs no extra libraries. */
 public final class JdkHttpSource implements HttpSource {
@@ -42,6 +44,7 @@ public final class JdkHttpSource implements HttpSource {
                 .timeout(timeout)
                 .header("User-Agent", userAgent)
                 .header("Accept", "application/json, text/csv, text/plain")
+                .header("Accept-Encoding", "gzip") // the alert list is 15 times smaller
                 .GET()
                 .build();
         HttpResponse<byte[]> response;
@@ -61,7 +64,15 @@ public final class JdkHttpSource implements HttpSource {
             // Only the URL without its query is named, so a key passed as a parameter never reaches a log.
             throw new IOException(Secrets.redact("GET " + url + " returned HTTP " + response.statusCode()));
         }
-        return new String(response.body(), StandardCharsets.UTF_8);
+        byte[] body = response.body();
+        if (response.headers().firstValue("Content-Encoding").orElse("").equalsIgnoreCase("gzip")) {
+            try (var in = new GZIPInputStream(new ByteArrayInputStream(body))) {
+                body = in.readAllBytes();
+            } catch (IOException e) {
+                throw new IOException(Secrets.redact("GET " + url + " returned a damaged response: " + e.getMessage()));
+            }
+        }
+        return new String(body, StandardCharsets.UTF_8);
     }
 
     /** A Retry-After given as a number of seconds; a date, or anything else, counts as not given. */

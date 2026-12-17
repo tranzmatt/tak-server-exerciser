@@ -35,6 +35,21 @@ class JdkHttpSourceTest {
             ex.getResponseBody().write(body);
             ex.close();
         });
+        server.createContext("/zipped", ex -> {
+            var bytes = new java.io.ByteArrayOutputStream();
+            boolean asked = String.valueOf(ex.getRequestHeaders().getFirst("Accept-Encoding")).contains("gzip");
+            if (asked) {
+                try (var zip = new java.util.zip.GZIPOutputStream(bytes)) {
+                    zip.write("wörld".getBytes(StandardCharsets.UTF_8));
+                }
+                ex.getResponseHeaders().add("Content-Encoding", "gzip");
+            } else {
+                bytes.write("not asked".getBytes(StandardCharsets.UTF_8));
+            }
+            ex.sendResponseHeaders(200, bytes.size());
+            ex.getResponseBody().write(bytes.toByteArray());
+            ex.close();
+        });
         server.createContext("/missing", ex -> {
             ex.sendResponseHeaders(404, -1);
             ex.close();
@@ -64,6 +79,11 @@ class JdkHttpSourceTest {
         });
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    @Test
+    void asksForCompressionAndUnpacksIt() throws IOException {
+        assertEquals("wörld", new JdkHttpSource(Duration.ofSeconds(5), "t").get(base + "/zipped", Map.of()));
     }
 
     @Test
