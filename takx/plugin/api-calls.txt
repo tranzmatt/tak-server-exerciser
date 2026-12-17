@@ -37,3 +37,15 @@ gov.takx.platform.ui.ComponentDescriptorBuilder#setIcon
 gov.takx.platform.ui.ComponentDescriptorBuilder#setComponentPosition
 gov.takx.platform.ui.ComponentDescriptorBuilder#build
 com.atakmap.commoncommo.CoTSendMethod#valueOf
+gov.takx.api.globe.IGlobeDelegate#addSelectListener
+gov.takx.api.globe.IGlobeDelegate#removeSelectListener
+gov.takx.api.globe.IGlobeDelegate#startCenterOn
+gov.takx.api.globe.IGlobeDelegate#stopCenterOn
+gov.takx.api.mapobject.MapObjectSelectEvent#isLeftClick
+gov.takx.api.mapobject.MapObjectSelectEvent#hasMapObjects
+gov.takx.api.mapobject.MapObjectSelectEvent#getMapObjects
+gov.takx.api.mapobject.IMapObject#getLocation
+gov.takx.api.mapobject.IMapObject#getName
+gov.takx.api.mapobject.IMapObject#getMostRecentCommunicationTime
+gov.tak.api.maps.coords.GeoPoint#getLatitude
+gov.tak.api.maps.coords.GeoPoint#getLongitude

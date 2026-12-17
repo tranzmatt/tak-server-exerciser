@@ -158,6 +158,7 @@ class FeedsPanelTest {
     private final List<String> gpsdChanges = new CopyOnWriteArrayList<>();
     private final List<String> keyChanges = new CopyOnWriteArrayList<>();
     private volatile String gpsdText = "";
+    private final List<String> follows = new CopyOnWriteArrayList<>();
     private static final String ENV_VALUE = "env-key-123456";
     private static final String FILE_VALUE = "file-key-123456";
     private final Map<String, String> env = new java.util.HashMap<>();
@@ -178,7 +179,8 @@ class FeedsPanelTest {
         keys = new KeyResolver(settings, env::get);
         SwingUtilities.invokeAndWait(() -> panel = new FeedsPanel(settings, controller, position, keys,
                 new FeedsPanel.Hooks(() -> picks.add("pick"), () -> picks.add("cancel"), () -> changes.add("changed"),
-                        () -> gpsdText, () -> gpsdChanges.add("gpsd"), () -> keyChanges.add("keys"))));
+                        () -> gpsdText, () -> gpsdChanges.add("gpsd"), () -> keyChanges.add("keys"),
+                        () -> follows.add("pick"), () -> follows.add("cancel"), () -> follows.add("stop"))));
         // loading the settings at start-up tells the plugin once, so a restored gpsd choice gets followed
         await(() -> gpsdChanges.size() == 1, "the start-up gpsd sync");
         gpsdChanges.clear();
@@ -847,7 +849,7 @@ class FeedsPanelTest {
         custom.setRadiusKm(40);
         custom.setEnabledFeeds(List.of("eonet"));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new KeyResolver(custom, env::get), new FeedsPanel.Hooks(null, null, null, null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(custom, controller, position, new KeyResolver(custom, env::get), new FeedsPanel.Hooks(null, null, null, null, null, null, null, null, null)));
         assertFalse(p[0].showLocal.isSelected());
         assertTrue(p[0].sendServer.isSelected());
         assertTrue(p[0].pinnedMode.isSelected());
@@ -1018,12 +1020,58 @@ class FeedsPanelTest {
         List<String> before = new ArrayList<>();
         Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().startsWith("tak-feeds-ui")).forEach(t -> before.add(t.getName()));
         FeedsPanel[] p = new FeedsPanel[1];
-        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new KeyResolver(new Settings(), env::get), new FeedsPanel.Hooks(null, null, null, null, null, null)));
+        edt(() -> p[0] = new FeedsPanel(new Settings(), controller, position, new KeyResolver(new Settings(), env::get), new FeedsPanel.Hooks(null, null, null, null, null, null, null, null, null)));
         edt(() -> p[0].startStop.doClick());
         await(controller::running, "started by the second panel");
         controller.stop();
         edt(p[0]::dispose);
         await(() -> Thread.getAllStackTraces().keySet().stream().filter(t -> t.isAlive() && t.getName().startsWith("tak-feeds-ui")).count()
                 <= before.size(), "no extra ui threads");
+    }
+
+    @Test
+    void theFollowButtonAsksThenCancelsThenStops() throws Exception {
+        edt(() -> panel.followButton.doClick());
+        edt(() -> panel.setFollowPicking(true));
+        assertEquals("Cancel follow", panel.followButton.getText());
+        assertEquals("Click the item to follow (Esc cancels)", panel.positionLine.getText());
+        edt(() -> panel.followButton.doClick());
+        edt(() -> {
+            panel.setFollowPicking(false);
+            panel.setFollowing(true);
+        });
+        assertEquals("Stop following", panel.followButton.getText());
+        edt(() -> panel.followButton.doClick());
+        assertEquals(List.of("pick", "cancel", "stop"), follows);
+        edt(() -> panel.setFollowing(false));
+        assertEquals("Follow item", panel.followButton.getText());
+    }
+
+    @Test
+    void choosingAnotherPositionStopsFollowing() throws Exception {
+        List<Runnable> choices = List.of(() -> panel.gpsdMode.doClick(), () -> panel.pinnedMode.doClick(),
+                () -> panel.clientMode.doClick(), () -> panel.setPin(27.0, -82.0), () -> panel.clearButton.doClick());
+        for (Runnable choice : choices) {
+            follows.clear();
+            edt(() -> panel.setFollowing(true));
+            edt(choice);
+            await(() -> follows.equals(List.of("stop")), "following to stop");
+        }
+    }
+
+    @Test
+    void pickingASpotAndPickingAnItemCancelEachOther() throws Exception {
+        edt(() -> panel.setPicking(true));
+        edt(() -> panel.followButton.doClick());
+        assertEquals(List.of("cancel"), picks);
+        picks.clear();
+        follows.clear();
+        edt(() -> {
+            panel.setPicking(false);
+            panel.setFollowPicking(true);
+        });
+        edt(() -> panel.pickButton.doClick());
+        assertEquals(List.of("cancel"), follows);
+        assertEquals(List.of("pick"), picks);
     }
 }

@@ -16,18 +16,33 @@ public final class PositionResolver implements Supplier<List<Area>> {
     private static final double MIN_MOVE_KM = 0.25;
     private static final double MOVE_FRACTION = 0.05;
 
-    private enum Source { CLIENT, GPSD, PIN_FALLBACK, PIN_FALLBACK_GPSD, PIN, NONE_CLIENT_MODE, NONE_GPSD_MODE, NONE_PINNED_MODE }
+    private enum Source { CLIENT, GPSD, PIN_FALLBACK, PIN_FALLBACK_GPSD, PIN, NONE_CLIENT_MODE, NONE_GPSD_MODE, NONE_PINNED_MODE, FOLLOW }
 
-    private record Resolution(Source source, Fix fix) {}
+    private record Resolution(Source source, Fix fix, Follow.Target target) {
+        Resolution(Source source, Fix fix) {
+            this(source, fix, null);
+        }
+    }
+
+    /** A followed item quieter than this is said to be so. */
+    private static final long QUIET_MINUTES = 2;
 
     private final Settings settings;
     private final PositionSource client;
     private final PositionSource gpsd;
     private final Consumer<String> onChange;
+    private final Supplier<Optional<Follow.Target>> follow;
     private Source last;
     private Fix anchor;
 
     public PositionResolver(Settings settings, PositionSource client, PositionSource gpsd, Consumer<String> onChange) {
+        this(settings, client, gpsd, onChange, Optional::empty);
+    }
+
+    /** @param follow the item being followed, which while present is used whatever the position mode. */
+    public PositionResolver(Settings settings, PositionSource client, PositionSource gpsd, Consumer<String> onChange,
+            Supplier<Optional<Follow.Target>> follow) {
+        this.follow = follow;
         this.settings = settings;
         this.client = client;
         this.gpsd = gpsd;
@@ -62,12 +77,20 @@ public final class PositionResolver implements Supplier<List<Area>> {
         return areas();
     }
 
+    /** Whether an item is being followed. */
+    public boolean following() {
+        return follow.get().isPresent();
+    }
+
     /** One line for the panel, e.g. {@code Client location 27.95, -82.46 (150 km)}. Does not change any state. */
     public synchronized String describe() {
         Resolution r = resolve(false);
         String where = r.fix() == null ? "" : Fmt.fixed(r.fix().lat(), 2) + ", " + Fmt.fixed(r.fix().lon(), 2) + " ("
                 + radiusText(settings.radiusKm()) + ")";
         return switch (r.source()) {
+            case FOLLOW -> "Following " + shortName(r.target().name()) + " " + where
+                    + (r.target().quiet().toMinutes() > QUIET_MINUTES
+                            ? ": last report " + r.target().quiet().toMinutes() + " min ago" : "");
             case CLIENT -> "Client location " + where;
             case GPSD -> "gpsd " + where;
             case PIN_FALLBACK_GPSD -> "Pinned spot " + where + ": gpsd has no fix";
@@ -81,6 +104,7 @@ public final class PositionResolver implements Supplier<List<Area>> {
 
     private static String areaName(Source s) {
         return switch (s) {
+            case FOLLOW -> "followed";
             case CLIENT -> "client";
             case GPSD -> "gpsd";
             default -> "pinned";
@@ -89,6 +113,7 @@ public final class PositionResolver implements Supplier<List<Area>> {
 
     private static String sentence(Source s) {
         return switch (s) {
+            case FOLLOW -> "Following the picked item"; // no name: this goes to the log
             case CLIENT -> "Using the client location";
             case GPSD -> "Using gpsd";
             case PIN_FALLBACK_GPSD -> "Using the pinned spot: gpsd has no fix";
@@ -100,25 +125,38 @@ public final class PositionResolver implements Supplier<List<Area>> {
         };
     }
 
+    private static String shortName(String name) {
+        return name.length() <= 40 ? name : name.substring(0, 39) + "…";
+    }
+
     private static String radiusText(double km) {
         return (km == Math.rint(km) ? Fmt.fixed(km, 0) : Fmt.fixed(km, 1)) + " km";
+    }
+
+    /** The area centre to use for a moving position: the last one unless it has really moved. */
+    private Fix smoothed(Fix now, boolean commit) {
+        double threshold = Math.max(MIN_MOVE_KM, MOVE_FRACTION * settings.radiusKm());
+        if (anchor != null && Geo.distanceKm(anchor.lat(), anchor.lon(), now.lat(), now.lon()) <= threshold) {
+            return anchor;
+        }
+        if (commit) {
+            anchor = now;
+        }
+        return now;
     }
 
     /** Chooses the source and fix; with {@code commit} also remembers the area centre for jitter smoothing. */
     private Resolution resolve(boolean commit) {
         PositionMode mode = settings.mode();
         Optional<Fix> pin = settings.pin();
+        Optional<Follow.Target> target = follow.get();
+        if (target.isPresent()) {
+            return new Resolution(Source.FOLLOW, smoothed(target.get().fix(), commit), target.get());
+        }
         if (mode == PositionMode.CLIENT || mode == PositionMode.GPSD) {
             Optional<Fix> fix = liveFix(mode == PositionMode.GPSD ? gpsd : client);
             if (fix.isPresent()) {
-                Fix use = fix.get();
-                double threshold = Math.max(MIN_MOVE_KM, MOVE_FRACTION * settings.radiusKm());
-                if (anchor != null && Geo.distanceKm(anchor.lat(), anchor.lon(), use.lat(), use.lon()) <= threshold) {
-                    use = anchor;
-                } else if (commit) {
-                    anchor = use;
-                }
-                return new Resolution(mode == PositionMode.GPSD ? Source.GPSD : Source.CLIENT, use);
+                return new Resolution(mode == PositionMode.GPSD ? Source.GPSD : Source.CLIENT, smoothed(fix.get(), commit));
             }
         }
         if (commit) {

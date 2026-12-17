@@ -58,10 +58,12 @@ final class FeedsPanel extends JPanel {
      * must not block); {@code gpsdChanged} runs, off the event thread, after the position mode or the gpsd host or
      * port changes, so gpsd can be started, restarted or stopped. {@code keysChanged} runs, off the event thread,
      * after the user sets or clears a typed key or changes the custom-only or remember choice (never when settings
-     * are merely loaded), so the plugin can save or delete the remembered keys.
+     * are merely loaded), so the plugin can save or delete the remembered keys. {@code follow} waits for a click on
+     * the item to follow (null if that cannot be done), {@code cancelFollow} abandons the wait and
+     * {@code stopFollow} stops following.
      */
     record Hooks(Runnable pick, Runnable cancelPick, Runnable pinStateChanged, Supplier<String> gpsdStatus,
-            Runnable gpsdChanged, Runnable keysChanged) {}
+            Runnable gpsdChanged, Runnable keysChanged, Runnable follow, Runnable cancelFollow, Runnable stopFollow) {}
 
     private static final class Row {
         final JCheckBox box;
@@ -84,6 +86,8 @@ final class FeedsPanel extends JPanel {
     private final KeyResolver keys;
     private final Hooks hooks;
     private String pickPrompt;
+    private String followPrompt;
+    private boolean following;
     private final ExecutorService actions = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "tak-feeds-ui");
         t.setDaemon(true);
@@ -117,6 +121,7 @@ final class FeedsPanel extends JPanel {
     final JTextField latField = new JTextField(9);
     final JTextField lonField = new JTextField(9);
     final JButton pickButton = new JButton("Pick on map");
+    final JButton followButton = new JButton("Follow item");
     final JButton clearButton = new JButton("Clear");
     final JButton applyPinButton = new JButton("Apply");
     final JButton applyGpsdButton = new JButton("Apply");
@@ -175,6 +180,9 @@ final class FeedsPanel extends JPanel {
         buttons.add(pickButton);
         buttons.add(clearButton);
         where.add(buttons);
+        JPanel followRow = flow();
+        followRow.add(followButton);
+        where.add(followRow);
         JPanel radiusRow = flow();
         radiusRow.add(new JLabel("Radius km"));
         radiusRow.add(radius);
@@ -271,7 +279,23 @@ final class FeedsPanel extends JPanel {
                     hooks.cancelPick().run();
                 }
             } else if (hooks.pick() != null) {
+                if (followPrompt != null) {
+                    run(hooks.cancelFollow());
+                }
                 hooks.pick().run();
+            }
+        });
+        followButton.setEnabled(hooks.follow() != null);
+        followButton.addActionListener(e -> {
+            if (followPrompt != null) {
+                run(hooks.cancelFollow());
+            } else if (following) {
+                run(hooks.stopFollow());
+            } else {
+                if (pickPrompt != null) {
+                    run(hooks.cancelPick());
+                }
+                run(hooks.follow());
             }
         });
         clearButton.addActionListener(e -> clearPin());
@@ -409,7 +433,7 @@ final class FeedsPanel extends JPanel {
 
     /** Updates the one-line description of where feeds are looking. */
     void refreshPosition() {
-        positionLine.setText(pickPrompt != null ? pickPrompt : position.describe());
+        positionLine.setText(pickPrompt != null ? pickPrompt : followPrompt != null ? followPrompt : position.describe());
     }
 
     /** Shows (or hides) the "click the map" prompt and turns the pick button into a cancel button. Event thread. */
@@ -417,6 +441,37 @@ final class FeedsPanel extends JPanel {
         pickPrompt = picking ? "Click the map to choose the spot (Esc cancels)" : null;
         pickButton.setText(picking ? "Cancel pick" : "Pick on map");
         refreshPosition();
+    }
+
+    /** Shows (or hides) the "click an item" prompt. Event thread. */
+    void setFollowPicking(boolean picking) {
+        followPrompt = picking ? "Click the item to follow (Esc cancels)" : null;
+        labelFollowButton();
+        refreshPosition();
+    }
+
+    /** Whether an item is being followed, so the button offers to stop. Event thread. */
+    void setFollowing(boolean on) {
+        following = on;
+        labelFollowButton();
+        refreshPosition();
+    }
+
+    private void labelFollowButton() {
+        followButton.setText(followPrompt != null ? "Cancel follow" : following ? "Stop following" : "Follow item");
+    }
+
+    /** Choosing where to look in any other way ends following. */
+    private void leaveFollow() {
+        if (following) {
+            run(hooks.stopFollow());
+        }
+    }
+
+    private static void run(Runnable hook) {
+        if (hook != null) {
+            hook.run();
+        }
     }
 
     private void pinStateChanged() {
@@ -716,6 +771,7 @@ final class FeedsPanel extends JPanel {
         if (loading) {
             return;
         }
+        leaveFollow();
         settings.setMode(mode);
         refreshPosition();
         off(controller::pollNow);
@@ -799,6 +855,7 @@ final class FeedsPanel extends JPanel {
         if (fix == null || (settings.pinLat() != null && settings.pinLat() == fix.lat() && settings.pinLon() == fix.lon())) {
             return;
         }
+        leaveFollow();
         settings.setPin(fix.lat(), fix.lon());
         refreshPosition();
         off(controller::pollNow);
@@ -811,6 +868,7 @@ final class FeedsPanel extends JPanel {
             SwingUtilities.invokeLater(() -> setPin(lat, lon));
             return;
         }
+        leaveFollow();
         settings.setPin(lat, lon);
         settings.setMode(PositionMode.PINNED);
         loading = true;
@@ -829,6 +887,7 @@ final class FeedsPanel extends JPanel {
     }
 
     private void clearPin() {
+        leaveFollow();
         settings.clearPin();
         settings.setMode(PositionMode.CLIENT);
         loading = true;
