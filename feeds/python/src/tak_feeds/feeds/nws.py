@@ -87,12 +87,34 @@ class NwsFeed(Feed):
                         alerts.setdefault(key, (f, area))
         if not ok and last_exc:
             raise last_exc
+        if ok:
+            self._add_outlined(areas, alerts)
         events: list[CotEvent] = []
         for feature, area in alerts.values():
             events.extend(self.events_for(feature, area))
             if len(events) >= self.max_entities:
                 break
         return events[: self.max_entities]
+
+    def _add_outlined(self, areas: list[Area], alerts: dict) -> None:
+        """Add alerts whose own outline reaches an area but falls between the sample points.
+
+        Flood and storm warnings can be that narrow. If the national list cannot be had, the points stand.
+        """
+        try:
+            data = self.http.get_json(URL, {"status": "actual"})
+        except Exception as exc:
+            log.debug("nws: national list unavailable: %s", exc)
+            return
+        for f in data.get("features") or []:
+            key = (f.get("properties") or {}).get("id") or f.get("id")
+            if not key or key in alerts:
+                continue
+            outline = outer_rings(f.get("geometry"))
+            for area in areas:
+                if self._near(outline, area):
+                    alerts[key] = (f, area)
+                    break
 
     def _zone_rings(self, url: str) -> list:
         if url not in self._zones:
@@ -103,6 +125,23 @@ class NwsFeed(Feed):
                 return []  # not cached: retry next poll
             self._zones[url] = outer_rings(geom)
         return self._zones[url]
+
+    @staticmethod
+    def _near(rings: list, area: Area) -> list:
+        """(distance from the area's centre in km, ring) for each ring that reaches into the area."""
+        near = []
+        for ring in rings:
+            if not ring:
+                continue
+            inside = point_in_ring(area.lat, area.lon, ring)
+            xs, ys = [c[0] for c in ring], [c[1] for c in ring]
+            if not inside and max(max(xs) - min(xs), max(ys) - min(ys)) < MIN_RING_SPAN_DEG:
+                continue  # skip island fragments: they clutter the map
+            close = inside or min(haversine_km(area.lat, area.lon, y, x) for x, y in ring[::3]) <= area.radius_km
+            if close:
+                clat, clon = ring_centroid(ring)
+                near.append((0.0 if inside else haversine_km(area.lat, area.lon, clat, clon), ring))
+        return near
 
     def _rings_near(self, feature: dict, area: Area) -> list:
         """Rings that reach into the area: every zone's largest piece first, then the rest, each nearest first.
@@ -115,18 +154,7 @@ class NwsFeed(Feed):
             groups = [self._zone_rings(url) for url in props.get("affectedZones") or []]
         largest, others = [], []
         for rings in groups:
-            near = []
-            for ring in rings:
-                if not ring:
-                    continue
-                inside = point_in_ring(area.lat, area.lon, ring)
-                xs, ys = [c[0] for c in ring], [c[1] for c in ring]
-                if not inside and max(max(xs) - min(xs), max(ys) - min(ys)) < MIN_RING_SPAN_DEG:
-                    continue  # skip island fragments: they clutter the map
-                close = inside or min(haversine_km(area.lat, area.lon, y, x) for x, y in ring[::3]) <= area.radius_km
-                if close:
-                    clat, clon = ring_centroid(ring)
-                    near.append((0.0 if inside else haversine_km(area.lat, area.lon, clat, clon), ring))
+            near = self._near(rings, area)
             if near:
                 biggest = max(range(len(near)), key=lambda i: ring_area(near[i][1]))
                 largest.append(near.pop(biggest))

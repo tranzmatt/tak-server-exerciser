@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import urllib.parse
@@ -41,10 +42,14 @@ class Http:
     def _get(self, url: str, params: dict | None, accept: str) -> bytes:
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"
-        req = urllib.request.Request(url, headers={"User-Agent": self.user_agent, "Accept": accept})
+        req = urllib.request.Request(url, headers={"User-Agent": self.user_agent, "Accept": accept,
+                                                   "Accept-Encoding": "gzip"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return resp.read()
+                body = resp.read()
+                if (resp.headers.get("Content-Encoding") or "").lower() == "gzip":
+                    body = gzip.decompress(body)
+                return body
         except Exception as exc:  # network, HTTP status
             raise HttpError(redact(f"GET {url} failed: {exc}")) from None
 

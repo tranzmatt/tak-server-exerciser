@@ -56,7 +56,7 @@ class NwsFeedTest {
         feed.fetch(List.of(AREA));
         feed.fetch(List.of(AREA));
         assertEquals(1, http.count("FLZ001"));
-        assertEquals(14, http.count("alerts/active"));
+        assertEquals(16, http.count("alerts/active")); // 7 points and the national list, twice
     }
 
     @Test
@@ -226,5 +226,50 @@ class NwsFeedTest {
         NwsFeed feed = new NwsFeed(new RoutedHttp((url, p) -> normal(url)),
                 new FeedOptions(java.time.Duration.ofSeconds(300), 1800, 2), () -> WEATHER_NOW);
         assertEquals(2, new ArrayList<>(feed.fetch(List.of(AREA))).size());
+    }
+
+    /** An alert carrying its own outline: a small square centred on (lat, lon), covering no sample point. */
+    private static String flood(String id, double lat, double lon) {
+        double d = 0.03;
+        return "{\"id\":\"" + id + "\",\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[["
+                + (lon - d) + "," + (lat - d) + "],[" + (lon + d) + "," + (lat - d) + "],[" + (lon + d) + "," + (lat + d)
+                + "],[" + (lon - d) + "," + (lat + d) + "],[" + (lon - d) + "," + (lat - d) + "]]]},"
+                + "\"properties\":{\"id\":\"" + id + "\",\"event\":\"Flood Warning\",\"severity\":\"Severe\"}}";
+    }
+
+    private static String list(String... features) {
+        return "{\"features\":[" + String.join(",", features) + "]}";
+    }
+
+    @Test
+    void anAlertOutlinedBetweenTheSamplePointsIsFoundInTheNationalList() throws Exception {
+        RoutedHttp http = new RoutedHttp((url, p) -> p.containsKey("point") ? list()
+                : list(flood("near", 28.15, -82.55), flood("far", 45, -100)));
+        List<String> events = xml(feed(http).fetch(List.of(AREA)));
+        assertEquals(2, events.size(), "a marker and a shape for the near one only: " + events);
+        assertTrue(events.get(0).contains("Flood Warning"));
+        assertEquals(8, http.count("alerts/active"));
+    }
+
+    @Test
+    void theNationalListFailingKeepsWhatThePointsFound() throws Exception {
+        RoutedHttp http = new RoutedHttp((url, p) -> {
+            if (url.contains("alerts/active") && !p.containsKey("point")) {
+                throw new IOException("HTTP 503");
+            }
+            return normal(url);
+        });
+        assertEquals(GoldenSupport.goldenLines("nws.xml"), xml(feed(http).fetch(List.of(AREA))));
+    }
+
+    @Test
+    void whereNoPointAnswersTheErrorIsStillReported() {
+        RoutedHttp http = new RoutedHttp((url, p) -> {
+            if (p.containsKey("point")) {
+                throw new IOException("HTTP 400"); // outside the US
+            }
+            return list();
+        });
+        assertThrows(IOException.class, () -> feed(http).fetch(List.of(AREA)));
     }
 }

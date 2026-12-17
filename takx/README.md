@@ -40,7 +40,8 @@ there is no toolbar button to find.)
     an earlier version is left as it is, so tick the new ones yourself.
   - *usgs*: every 5 minutes, earthquakes of magnitude 2.5 and up from the past day, inside the radius. In most places
     that is usually none.
-  - *nws*: every 5 minutes, active US alerts: a marker per alert and up to 6 of its zones as filled shapes coloured by
+  - *nws*: every 5 minutes, active US alerts (including flood and storm warnings drawn anywhere inside the
+    radius): a marker per alert and up to 6 of its zones as filled shapes coloured by
     severity. The name says until when it lasts ("... until Wed 7 PM"), and the marker stays until then. The first
     poll fetches each zone's outline and takes longer. Rest the pointer inside a filled area and a box says which
     alert it is (all of them where they overlap). This also works for areas received from the TAK Server, so a

@@ -85,7 +85,7 @@ class NwsTests(unittest.TestCase):
         self.assertEqual(shapes[0].stroke_color, argb(255, 255, 140, 0))  # Severe = orange
         self.assertEqual(len({e.uid for e in evs}), 3)
         n_alert_calls = sum("alerts/active" in c[0] for c in http.calls)
-        self.assertEqual(n_alert_calls, 7)
+        self.assertEqual(n_alert_calls, 8)                  # 7 points and the national list
         feed.fetch([TAMPA])                              # zones are cached
         self.assertEqual(sum("FLZ001" in c[0] for c in http.calls), 1)
 
@@ -166,6 +166,37 @@ class NwsTests(unittest.TestCase):
     def test_all_queries_failing_raises(self):
         feed = REGISTRY["nws"](Router({"alerts/active": RuntimeError("offline")}))
         with self.assertRaises(RuntimeError):
+            feed.fetch([TAMPA])
+
+    def flood(self, ident, lat, lon):
+        a = self.alert(id=ident, event="Flood Warning", affectedZones=[])
+        a["geometry"] = {"type": "Polygon", "coordinates": [square(lat, lon, 0.03)]}
+        return a
+
+    def split(self, at_points, national):
+        class Split(Router):
+            def get_json(self, url, params=None):
+                answer = at_points if params and "point" in params else national
+                self.routes = {"alerts/active": answer}
+                return super().get_json(url, params)
+        return Split({})
+
+    def test_alert_outlined_between_the_sample_points_comes_from_the_national_list(self):
+        http = self.split({"features": []},
+                          {"features": [self.flood("near", 28.15, -82.55), self.flood("far", 45, -100)]})
+        evs = REGISTRY["nws"](http).fetch([TAMPA])
+        self.assertEqual([e.type for e in evs], ["b-m-p-s-m", "u-d-f"])   # the near one only
+        self.assertTrue(evs[0].callsign.startswith("Flood Warning"))
+        self.assertEqual(len(http.calls), 8)
+
+    def test_national_list_failing_keeps_what_the_points_found(self):
+        http = self.split({"features": [self.flood("near", 28.15, -82.55)]}, RuntimeError("503"))
+        self.assertEqual(len(REGISTRY["nws"](http).fetch([TAMPA])), 2)
+
+    def test_no_point_answering_is_still_an_error(self):
+        http = self.split(RuntimeError("400"), {"features": []})
+        with self.assertRaises(RuntimeError):
+            feed = REGISTRY["nws"](http)
             feed.fetch([TAMPA])
 
     def test_zone_failure_is_not_cached(self):
